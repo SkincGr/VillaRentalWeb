@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = 'https://qfmltxeattdcdetbrcie.supabase.co';
-const supabaseAnonKey = 'sb_publishable_luRxRKOVoPW09H5GFlbtmQ_9KlP-xbA';
+const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://qfmltxeattdcdetbrcie.supabase.co');
+const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_luRxRKOVoPW09H5GFlbtmQ_9KlP-xbA');
 
 const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: { persistSession: false },

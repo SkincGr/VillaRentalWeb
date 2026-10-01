@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(
-  'https://qfmltxeattdcdetbrcie.supabase.co',
-  'sb_publishable_luRxRKOVoPW09H5GFlbtmQ_9KlP-xbA'
+  (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://qfmltxeattdcdetbrcie.supabase.co'),
+  (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_luRxRKOVoPW09H5GFlbtmQ_9KlP-xbA')
 );
 
 export const dynamic = 'force-dynamic';
