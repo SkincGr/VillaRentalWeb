@@ -2,14 +2,14 @@
 
 import { useState, useEffect } from 'react';
 import { 
-  supabase, 
   Customer, 
   Platform, 
   House, 
   Owner, 
   HouseToPeriod, 
   Nationality 
-} from '@/lib/supabaseClient';
+} from '@/lib/models';
+import { masterApi } from '@/lib/masterApi';
 import { useAuth } from '@/context/AuthContext';
 import { 
   Users, 
@@ -101,21 +101,21 @@ export default function MasterDataPage() {
   async function fetchAllMasterData() {
     setLoading(true);
     try {
-      const [custRes, platRes, natRes, houseRes, ownRes, periodRes] = await Promise.all([
-        supabase.from('customers').select('*, nationality (*)').order('name', { ascending: true }),
-        supabase.from('platforms').select('*').order('name', { ascending: true }),
-        supabase.from('nationality').select('*').order('nationality', { ascending: true }),
-        supabase.from('houses').select('*').order('house_aid', { ascending: true }),
-        supabase.from('owners').select('*').order('name', { ascending: true }),
-        supabase.from('house_to_periods').select('*').order('efective_startyear', { ascending: true })
+      const [custData, platData, natData, houseData, ownData, periodData] = await Promise.all([
+        masterApi.list('customers'),
+        masterApi.list('platforms'),
+        masterApi.list('nationality'),
+        masterApi.list('houses'),
+        masterApi.list('owners'),
+        masterApi.list('house_to_periods')
       ]);
 
-      if (custRes.data) setCustomers(custRes.data);
-      if (platRes.data) setPlatforms(platRes.data);
-      if (natRes.data) setNationalities(natRes.data);
-      if (houseRes.data) setHouses(houseRes.data);
-      if (periodRes.data) setHousePeriods(periodRes.data);
-      if (ownRes.data) setOwners(ownRes.data);
+      setCustomers(custData);
+      setPlatforms(platData);
+      setNationalities(natData);
+      setHouses(houseData);
+      setHousePeriods(periodData);
+      setOwners(ownData);
     } catch (e) {
       console.error(e);
       showToast('Σφάλμα κατά τη φόρτωση δεδομένων');
@@ -154,15 +154,10 @@ export default function MasterDataPage() {
       };
 
       if (editingCustomer === 'NEW') {
-        const { error } = await supabase.from('customers').insert([payload]);
-        if (error) throw error;
+        await masterApi.insert('customers', payload);
         showToast('Ο πελάτης δημιουργήθηκε επιτυχώς!');
       } else if (editingCustomer) {
-        const { error } = await supabase
-          .from('customers')
-          .update(payload)
-          .eq('custom_id', editingCustomer.custom_id);
-        if (error) throw error;
+        await masterApi.update('customers', { custom_id: editingCustomer.custom_id }, payload);
         showToast('Ο πελάτης ενημερώθηκε επιτυχώς!');
       }
 
@@ -206,15 +201,10 @@ export default function MasterDataPage() {
       };
 
       if (editingPlatform === 'NEW') {
-        const { error } = await supabase.from('platforms').insert([payload]);
-        if (error) throw error;
+        await masterApi.insert('platforms', payload);
         showToast('Η πλατφόρμα δημιουργήθηκε επιτυχώς!');
       } else if (editingPlatform) {
-        const { error } = await supabase
-          .from('platforms')
-          .update(payload)
-          .eq('platform_id', editingPlatform.platform_id);
-        if (error) throw error;
+        await masterApi.update('platforms', { platform_id: editingPlatform.platform_id }, payload);
         showToast('Η πλατφόρμα ενημερώθηκε επιτυχώς!');
       }
 
@@ -254,15 +244,10 @@ export default function MasterDataPage() {
       };
 
       if (editingNationality === 'NEW') {
-        const { error } = await supabase.from('nationality').insert([payload]);
-        if (error) throw error;
+        await masterApi.insert('nationality', payload);
         showToast('Η εθνικότητα δημιουργήθηκε επιτυχώς!');
       } else if (editingNationality) {
-        const { error } = await supabase
-          .from('nationality')
-          .update(payload)
-          .eq('nationality_aid', editingNationality.nationality_aid);
-        if (error) throw error;
+        await masterApi.update('nationality', { nationality_aid: editingNationality.nationality_aid }, payload);
         showToast('Η εθνικότητα ενημερώθηκε επιτυχώς!');
       }
 
@@ -281,13 +266,10 @@ export default function MasterDataPage() {
     if (!quickNationalityName.trim()) return;
     setActionLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('nationality')
-        .insert([{ nationality: quickNationalityName.trim(), symbol: quickNationalitySymbol.trim() || null }])
-        .select();
-
-      if (error) throw error;
-      const created = data?.[0];
+      const created = await masterApi.insert('nationality', {
+        nationality: quickNationalityName.trim(),
+        symbol: quickNationalitySymbol.trim() || null
+      });
       if (created) {
         setNationalities(prev => [...prev, created].sort((a, b) => a.nationality.localeCompare(b.nationality)));
         setCustomerForm(prev => ({ ...prev, f_nationallity_aid: String(created.nationality_aid) }));
@@ -340,19 +322,11 @@ export default function MasterDataPage() {
       let targetHouseAid: number | null = null;
 
       if (editingHouse?.house === 'NEW') {
-        const { data, error } = await supabase
-          .from('houses')
-          .insert([{ house_name: houseForm.house_name.trim(), f_city_aid: 1 }])
-          .select();
-        if (error) throw error;
-        targetHouseAid = data?.[0]?.house_aid;
+        const created = await masterApi.insert('houses', { house_name: houseForm.house_name.trim(), f_city_aid: 1 });
+        targetHouseAid = created?.house_aid;
       } else if (editingHouse?.house) {
         targetHouseAid = editingHouse.house.house_aid;
-        const { error } = await supabase
-          .from('houses')
-          .update({ house_name: houseForm.house_name.trim() })
-          .eq('house_aid', targetHouseAid);
-        if (error) throw error;
+        await masterApi.update('houses', { house_aid: targetHouseAid }, { house_name: houseForm.house_name.trim() });
       }
 
       // Save / Update house_to_periods
@@ -369,14 +343,9 @@ export default function MasterDataPage() {
 
         const existingPeriod = housePeriods.find(p => p.f_house_aid === targetHouseAid);
         if (existingPeriod) {
-          await supabase
-            .from('house_to_periods')
-            .update(periodPayload)
-            .eq('f_house_aid', targetHouseAid);
+          await masterApi.update('house_to_periods', { f_house_aid: targetHouseAid }, periodPayload);
         } else {
-          await supabase
-            .from('house_to_periods')
-            .insert([periodPayload]);
+          await masterApi.insert('house_to_periods', periodPayload);
         }
       }
 
@@ -419,15 +388,10 @@ export default function MasterDataPage() {
       };
 
       if (editingOwner === 'NEW') {
-        const { error } = await supabase.from('owners').insert([payload]);
-        if (error) throw error;
+        await masterApi.insert('owners', payload);
         showToast('Ο ιδιοκτήτης δημιουργήθηκε επιτυχώς!');
       } else if (editingOwner) {
-        const { error } = await supabase
-          .from('owners')
-          .update(payload)
-          .eq('owner_aid', editingOwner.owner_aid);
-        if (error) throw error;
+        await masterApi.update('owners', { owner_aid: editingOwner.owner_aid }, payload);
         showToast('Ο ιδιοκτήτης ενημερώθηκε επιτυχώς!');
       }
 

@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useMemo } from 'react';
-import { supabase, Reservation, Platform, House, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax } from '@/lib/supabaseClient';
+import { Reservation, Platform, House, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax } from '@/lib/models';
 import { useAuth } from '@/context/AuthContext';
 import {
   BarChart3, TrendingUp, DollarSign, Percent, PieChart as PieIcon,
@@ -70,19 +70,21 @@ export default function AnalyticsPage() {
   async function fetchData() {
     setLoading(true);
     try {
-      const [resRes, expRes, houseRes, taxRes, taxKlimakaRes] = await Promise.all([
-        supabase.from('reservations').select('*, platforms(*), customers(*), houses(*)'),
-        supabase.from('expenses').select('*'),
-        supabase.from('houses').select('*'),
-        supabase.from('tax_klimaka_items').select('*'),
-        supabase.from('tax_klimaka').select('*'),
+      const [resRes, expRes] = await Promise.all([
+        fetch('/api/reservations', { cache: 'no-store' }),
+        fetch('/api/expenses', { cache: 'no-store' }),
       ]);
+      if (!resRes.ok) throw new Error(`Reservations request failed (${resRes.status})`);
+      if (!expRes.ok) throw new Error(`Expenses request failed (${expRes.status})`);
 
-      if (resRes.data) setReservations(resRes.data);
-      if (expRes.data) setExpenses(expRes.data);
-      if (houseRes.data) setHouses(houseRes.data);
-      if (taxRes.data) setTaxItems(taxRes.data);
-      if (taxKlimakaRes.data) setTaxKlimaka(taxKlimakaRes.data);
+      const resData = await resRes.json();
+      const expData = await expRes.json();
+
+      setReservations(resData.reservations || []);
+      setExpenses(expData.expenses || []);
+      setHouses(resData.houses || []);
+      setTaxItems(resData.taxKlimakaItems || []);
+      setTaxKlimaka(resData.taxKlimaka || []);
     } catch (e) {
       console.error('Error fetching analytics data:', e);
     } finally {

@@ -1,10 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://qfmltxeattdcdetbrcie.supabase.co');
-const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_luRxRKOVoPW09H5GFlbtmQ_9KlP-xbA');
-
-const supabase = createClient(supabaseUrl, supabaseAnonKey);
+import { query, insertRow, CUSTOMER_WITH_NATIONALITY, errorMessage } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,29 +12,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Customer name is required' }, { status: 400 });
     }
 
-    const { data, error } = await supabase
-      .from('customers')
-      .insert([
-        {
-          name: name.trim(),
-          email: email ? email.trim() : null,
-          phone: phone ? phone.trim() : null,
-          f_nationallity_aid: f_nationallity_aid ? Number(f_nationallity_aid) : null
-        }
-      ])
-      .select(`
-        *,
-        nationality (*)
-      `);
+    const created = await insertRow('customers', {
+      name: name.trim(),
+      email: email ? email.trim() : null,
+      phone: phone ? phone.trim() : null,
+      f_nationallity_aid: f_nationallity_aid ? Number(f_nationallity_aid) : null
+    });
 
-    if (error) {
-      console.error('Error creating customer:', error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
+    const rows = await query<{ row: any }>(
+      `select ${CUSTOMER_WITH_NATIONALITY} as row from public.customers c where c.custom_id = $1`,
+      [created.custom_id]
+    );
 
-    return NextResponse.json({ success: true, customer: data?.[0] });
-  } catch (err: any) {
-    console.error('API Error:', err);
-    return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
+    return NextResponse.json({ success: true, customer: rows[0]?.row });
+  } catch (err) {
+    console.error('Error creating customer:', err);
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

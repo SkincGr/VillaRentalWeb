@@ -1,10 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://qfmltxeattdcdetbrcie.supabase.co');
-const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_luRxRKOVoPW09H5GFlbtmQ_9KlP-xbA');
-
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
 export interface House {
   house_aid: number;
   house_name: string;

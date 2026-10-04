@@ -2,7 +2,6 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { supabase } from '@/lib/supabaseClient';
 
 export type UserRole = 'MANAGER' | 'OWNER';
 
@@ -34,6 +33,15 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const USER_SESSION_KEY = 'vr_user_session';
 const USER_SESSION_COOKIE = 'vr_user_session';
+
+async function fetchProfile(
+  role: UserRole,
+  id: number
+): Promise<{ profile: { name?: string } | null; houseIds: number[] }> {
+  const res = await fetch(`/api/profile?role=${role}&id=${id}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Profile request failed (${res.status})`);
+  return res.json();
+}
 
 // EXCLUSIVE REGISTERED ACCOUNTS FOR USER LOGIN
 const REGISTERED_ACCOUNTS = [
@@ -119,21 +127,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function loadAssignedHouses(session: UserSession) {
     try {
-      if (session.role === 'MANAGER' && session.managerId) {
-        const { data } = await supabase
-          .from('manager_to_house')
-          .select('f_house_aid')
-          .eq('f_manager_aid', session.managerId);
-        
-        const houseIds = (data || []).map(item => item.f_house_aid);
-        setAssignedHouseIds(houseIds.length > 0 ? houseIds : [1]);
-      } else if (session.role === 'OWNER' && session.ownerId) {
-        const { data } = await supabase
-          .from('house_owners')
-          .select('f_house_aid')
-          .eq('f_owner_aid', session.ownerId);
-
-        const houseIds = (data || []).map(item => item.f_house_aid);
+      const id = session.role === 'MANAGER' ? session.managerId : session.ownerId;
+      if (id) {
+        const { houseIds } = await fetchProfile(session.role, id);
         setAssignedHouseIds(houseIds.length > 0 ? houseIds : [1]);
       }
     } catch (err) {
@@ -161,45 +157,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: 'Λανθασμένος κωδικός πρόσβασης' };
     }
 
-    let sessionUser: UserSession;
-
-    if (account.role === 'MANAGER') {
-      const mgrId = account.managerId || 1;
-      const { data } = await supabase
-        .from('managers')
-        .select('*')
-        .eq('manager_aid', mgrId)
-        .single();
-
-      sessionUser = {
-        id: `mgr_${mgrId}`,
-        name: data?.name || account.name,
-        email: account.email,
-        role: 'MANAGER',
-        managerId: mgrId
-      };
-    } else {
-      const ownId = account.ownerId || 1;
-      const { data } = await supabase
-        .from('owners')
-        .select('*')
-        .eq('owner_aid', ownId)
-        .single();
-
-      sessionUser = {
-        id: `own_${ownId}`,
-        name: data?.name || account.name,
-        email: account.email,
-        role: 'OWNER',
-        ownerId: ownId
-      };
+    // The API middleware requires the session cookie, so set it before loading the profile.
+    if (typeof window !== 'undefined') {
+      document.cookie = `${USER_SESSION_COOKIE}=active; path=/; SameSite=Strict`;
+      document.cookie = "vr_session=; path=/; max-age=0; SameSite=Lax";
     }
+
+    const profileId = account.role === 'MANAGER' ? (account.managerId || 1) : (account.ownerId || 1);
+    let profileName: string | undefined;
+    try {
+      const { profile } = await fetchProfile(account.role, profileId);
+      profileName = profile?.name;
+    } catch (err) {
+      console.error('Error loading profile:', err);
+    }
+
+    const sessionUser: UserSession = account.role === 'MANAGER'
+      ? {
+          id: `mgr_${profileId}`,
+          name: profileName || account.name,
+          email: account.email,
+          role: 'MANAGER',
+          managerId: profileId
+        }
+      : {
+          id: `own_${profileId}`,
+          name: profileName || account.name,
+          email: account.email,
+          role: 'OWNER',
+          ownerId: profileId
+        };
 
     setUser(sessionUser);
     if (typeof window !== 'undefined') {
       sessionStorage.setItem(USER_SESSION_KEY, JSON.stringify(sessionUser));
-      document.cookie = `${USER_SESSION_COOKIE}=active; path=/; SameSite=Strict`;
-      document.cookie = "vr_session=; path=/; max-age=0; SameSite=Lax";
     }
     await loadAssignedHouses(sessionUser);
     return { success: true };

@@ -1,10 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-
-const supabase = createClient(
-  (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://qfmltxeattdcdetbrcie.supabase.co'),
-  (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_luRxRKOVoPW09H5GFlbtmQ_9KlP-xbA')
-);
+import { insertRow, errorMessage } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,18 +13,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Missing category name' }, { status: 400 });
     }
 
-    const { data, error } = await supabase
-      .from('expcategory')
-      .insert({ expcategory: expcategory.trim() })
-      .select()
-      .single();
+    const category = await insertRow('expcategory', { expcategory: expcategory.trim() });
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json({ success: true, category: data });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ success: true, category });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

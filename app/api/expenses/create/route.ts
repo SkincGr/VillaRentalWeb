@@ -1,10 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-
-const supabase = createClient(
-  (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://qfmltxeattdcdetbrcie.supabase.co'),
-  (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_luRxRKOVoPW09H5GFlbtmQ_9KlP-xbA')
-);
+import { query, insertRow, EXPENSE_WITH_CATEGORY, errorMessage } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,23 +12,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Missing required fields: dateis, expense' }, { status: 400 });
     }
 
-    const { data, error } = await supabase
-      .from('expenses')
-      .insert({
-        f_expcategory_aid: f_expcategory_aid ? Number(f_expcategory_aid) : null,
-        dateis,
-        expense: Number(expense),
-        comments: comments || null,
-      })
-      .select('*, expcategory(expcategory_aid, expcategory)')
-      .single();
+    const created = await insertRow('expenses', {
+      f_expcategory_aid: f_expcategory_aid ? Number(f_expcategory_aid) : null,
+      dateis,
+      expense: Number(expense),
+      comments: comments || null,
+    });
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
+    const rows = await query<{ row: any }>(
+      `select ${EXPENSE_WITH_CATEGORY} as row from public.expenses e where e.expenses_aid = $1`,
+      [created.expenses_aid]
+    );
 
-    return NextResponse.json({ success: true, expense: data });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ success: true, expense: rows[0]?.row });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

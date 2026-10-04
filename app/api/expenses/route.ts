@@ -1,49 +1,26 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-
-const supabase = createClient(
-  (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://qfmltxeattdcdetbrcie.supabase.co'),
-  (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_luRxRKOVoPW09H5GFlbtmQ_9KlP-xbA'),
-  {
-    auth: { persistSession: false },
-    global: {
-      fetch: (url, options = {}) => {
-        return fetch(url, {
-          ...options,
-          cache: 'no-store',
-        });
-      },
-    },
-  }
-);
+import { query, EXPENSE_WITH_CATEGORY, errorMessage } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export async function GET() {
   try {
-    const [expensesRes, categoriesRes] = await Promise.all([
-      supabase
-        .from('expenses')
-        .select('*, expcategory(expcategory_aid, expcategory)')
-        .order('dateis', { ascending: false }),
-      supabase
-        .from('expcategory')
-        .select('*')
-        .order('expcategory', { ascending: true }),
+    const [expenses, categories] = await Promise.all([
+      query(`select ${EXPENSE_WITH_CATEGORY} as row from public.expenses e order by e.dateis desc, e.expenses_aid desc`)
+        .then(r => r.map(x => x.row)),
+      query('select to_jsonb(c) as row from public.expcategory c order by c.expcategory collate "und-x-icu" asc, c.expcategory_aid')
+        .then(r => r.map(x => x.row)),
     ]);
 
-    return NextResponse.json({
-      expenses: expensesRes.data || [],
-      categories: categoriesRes.data || [],
-    }, {
+    return NextResponse.json({ expenses, categories }, {
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
         'Pragma': 'no-cache',
         'Expires': '0',
       }
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

@@ -7,7 +7,7 @@ import { CalendarDays, TrendingUp, Receipt, Percent, Wallet, ShieldCheck, BarCha
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend
 } from 'recharts';
-import { TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax } from '@/lib/supabaseClient';
+import { TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax } from '@/lib/models';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Expense {

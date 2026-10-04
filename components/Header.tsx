@@ -16,7 +16,8 @@ import {
   Sparkles
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
-import { supabase, House } from '@/lib/supabaseClient';
+import { House } from '@/lib/models';
+import { masterApi } from '@/lib/masterApi';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
@@ -45,15 +46,16 @@ export default function Header() {
   }, [pathname]);
 
   async function fetchHouses() {
-    if (assignedHouseIds.length === 0) {
-      const { data } = await supabase.from('houses').select('*');
-      setHouses(data || []);
-    } else {
-      const { data } = await supabase
-        .from('houses')
-        .select('*')
-        .in('house_aid', assignedHouseIds);
-      setHouses(data || []);
+    try {
+      const all = await masterApi.list<House>('houses');
+      setHouses(
+        assignedHouseIds.length === 0
+          ? all
+          : all.filter(h => assignedHouseIds.includes(h.house_aid))
+      );
+    } catch (err) {
+      console.error('Error loading houses:', err);
+      setHouses([]);
     }
   }
 
