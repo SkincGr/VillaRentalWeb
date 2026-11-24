@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Reservation, House, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax } from '@/lib/models';
+import { Reservation, House, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax, getDefaultDisplayYear } from '@/lib/models';
 import { useAuth } from '@/context/AuthContext';
 import { 
   ChevronLeft, 
@@ -239,6 +239,7 @@ export default function YearCalendarPage() {
 
   // Reference for current month card scrolling
   const currentMonthRef = useRef<HTMLDivElement | null>(null);
+  const appliedYearKey = useRef<number | null>(null);
 
   const currentMonthIdx = new Date().getMonth();
   const currentYearNum = new Date().getFullYear();
@@ -314,6 +315,14 @@ export default function YearCalendarPage() {
       setSelectedHouseId(Number(globalSelectedHouseId));
     }
   }, [globalSelectedHouseId]);
+
+  // Default year per house: current year, or next year if that house has no pending reservations.
+  // Re-applied when the house changes (not on every data refresh).
+  useEffect(() => {
+    if (reservations.length === 0 || appliedYearKey.current === selectedHouseId) return;
+    appliedYearKey.current = selectedHouseId;
+    setSelectedYear(getDefaultDisplayYear(reservations, (houseId) => houseId === selectedHouseId));
+  }, [reservations, selectedHouseId]);
 
   // Scroll to current month when loading completes or year changes
   useEffect(() => {

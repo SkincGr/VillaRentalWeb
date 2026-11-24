@@ -132,3 +132,27 @@ export function calculateProgressiveTax(taxableGrossFee: number, items: TaxKlima
   return totalTax;
 }
 
+
+/**
+ * Default year to display: the current year, unless it has no pending
+ * (non-canceled, not yet ended) reservations for the given house(s) — then the next year.
+ */
+export function getDefaultDisplayYear(
+  reservations: Array<{ start_date?: string | null; end_date?: string | null; canceled?: boolean | null; f_house_aid?: number | null }>,
+  houseFilter?: (houseId: number | null | undefined) => boolean
+): number {
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const todayStr = `${currentYear}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const hasPending = reservations.some(r => {
+    if (r.canceled || !r.start_date) return false;
+    if (houseFilter && !houseFilter(r.f_house_aid)) return false;
+    const startYear = parseInt(r.start_date.slice(0, 4), 10);
+    if (startYear !== currentYear) return false;
+    const end = (r.end_date || r.start_date).split('T')[0];
+    return end >= todayStr;
+  });
+
+  return hasPending ? currentYear : currentYear + 1;
+}

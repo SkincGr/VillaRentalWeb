@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Reservation, House, Platform, Customer, Nationality, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax } from '@/lib/models';
+import { Reservation, House, Platform, Customer, Nationality, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax, getDefaultDisplayYear } from '@/lib/models';
 import { useAuth } from '@/context/AuthContext';
 import { 
   Eye, 
@@ -333,14 +333,28 @@ export default function ReservationsPage() {
   }, [globalSelectedHouseId]);
 
   const availableYears = Array.from(
-    new Set(reservations.map(r => getYearFromIso(r.start_date)).filter(Boolean))
+    new Set([
+      ...reservations.map(r => getYearFromIso(r.start_date)).filter(Boolean),
+      String(new Date().getFullYear()),
+      String(new Date().getFullYear() + 1),
+    ])
   ).sort().reverse();
 
+  // Default year per house: current year, or next year if that house has no pending reservations.
+  // Re-applied when the house filter changes (not on every data refresh).
+  const appliedYearKey = useRef<string | null>(null);
   useEffect(() => {
-    if (availableYears.length > 0 && !availableYears.includes(selectedYear)) {
-      setSelectedYear(availableYears[0]);
-    }
-  }, [reservations]);
+    if (reservations.length === 0) return;
+    const key = String(selectedHouseId);
+    if (appliedYearKey.current === key) return;
+    appliedYearKey.current = key;
+    const year = getDefaultDisplayYear(reservations, (houseId) => {
+      if (selectedHouseId !== 'ALL') return houseId === selectedHouseId;
+      if (assignedHouseIds.length > 0 && houseId) return assignedHouseIds.includes(houseId);
+      return true;
+    });
+    setSelectedYear(String(year));
+  }, [reservations, selectedHouseId]);
 
   // Open "New Reservation" Modal
   const handleOpenCreateReservation = () => {
