@@ -673,28 +673,6 @@ export default function ReservationsPage() {
   const listTotalCount = filteredReservations.length;
   const listCancelledCount = filteredReservations.filter(r => r.canceled).length;
 
-  const visibleNetIncome = filteredReservations
-    .filter(r => !r.canceled && !r.payed)
-    .reduce((sum, res) => {
-      const { netFee } = calculateFinancials(
-        res.fee,
-        res.platforms?.plat_commission || 0,
-        res.platforms?.commission || 0
-      );
-      return sum + netFee;
-    }, 0);
-
-  const payedNetIncome = filteredReservations
-    .filter(r => !r.canceled && r.payed)
-    .reduce((sum, res) => {
-      const { netFee } = calculateFinancials(
-        res.fee,
-        res.platforms?.plat_commission || 0,
-        res.platforms?.commission || 0
-      );
-      return sum + netFee;
-    }, 0);
-
   const actualFinancials = computePeriodFinancials(
     baseYearAndHouseReservations, 
     taxItems, 
@@ -837,14 +815,11 @@ export default function ReservationsPage() {
             <div>
               <span>Έσοδα: </span>
               <span className="font-extrabold text-emerald-400">
-                €{visibleNetIncome.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                €{Math.round(actualFinancials.netIncomeAfterTax).toLocaleString('el-GR', { maximumFractionDigits: 0 })}
               </span>
-              {/* Desktop-only: (+€... πληρ.) */}
-              {payedNetIncome > 0 && (
-                <span className="hidden sm:inline ml-1 text-amber-400 font-semibold text-[11px]">
-                  (+€{payedNetIncome.toLocaleString('el-GR', { minimumFractionDigits: 2 })} πληρ.)
-                </span>
-              )}
+              <span className="ml-1 text-rose-400 font-semibold text-[11px]">
+                (φόρος €{Math.round(actualFinancials.tax).toLocaleString('el-GR', { maximumFractionDigits: 0 })})
+              </span>
             </div>
 
             {/* Desktop-only: Financial Summary Button in Line 2 */}
