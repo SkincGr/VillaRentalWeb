@@ -13,7 +13,8 @@ import {
   Settings,
   Sparkles,
   CalendarRange,
-  PieChart
+  PieChart,
+  Calculator
 } from 'lucide-react';
 
 const navItems = [
@@ -24,6 +25,7 @@ const navItems = [
   { name: 'Στατιστικά', href: '/statistics', icon: PieChart },
   { name: 'Αναλυτικά', href: '/analytics', icon: BarChart3 },
   { name: 'Ανά Έτος', href: '/yearly-summary', icon: CalendarRange },
+  { name: 'Προσομοίωση', href: '/income-projection', icon: Calculator },
 ];
 
 export default function Sidebar() {
