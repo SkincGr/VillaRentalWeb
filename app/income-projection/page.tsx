@@ -32,6 +32,10 @@ function fmt(n: number, decimals = 0) {
   return n.toLocaleString('el-GR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
+function pct(part: number, total: number) {
+  return `${fmt(total > 0 ? (part / total) * 100 : 0, 1)}%`;
+}
+
 export default function IncomeProjectionPage() {
   const { theme, assignedHouseIds, selectedHouseId: globalSelectedHouseId } = useAuth();
 
@@ -159,7 +163,7 @@ export default function IncomeProjectionPage() {
   const td = 'px-2 sm:px-4 py-2.5 text-right whitespace-nowrap';
 
   return (
-    <div className="h-full flex flex-col max-w-5xl mx-auto w-full overflow-hidden space-y-4">
+    <div className="h-full flex flex-col max-w-6xl mx-auto w-full overflow-hidden space-y-4">
       <div className={`p-3 sm:p-4 rounded-2xl border-2 shadow-md shrink-0 space-y-3 ${panel}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-lg sm:text-2xl font-bold flex items-center gap-2">
@@ -257,6 +261,8 @@ export default function IncomeProjectionPage() {
                 {!byWeeks && <th className={th}>Εβδομάδες</th>}
                 <th className={th}>Προμήθειες</th>
                 <th className={th}>Φόρος</th>
+                <th className={th} title="Προμήθειες + Φόρος + Περιβάλλον ως % των εσόδων">Κρατήσεις %</th>
+                <th className={th} title="Φόρος ως % των εσόδων">Φόρος %</th>
                 <th className={th}>Περιβάλλον</th>
                 <th className={th}>Income</th>
               </tr>
@@ -270,8 +276,12 @@ export default function IncomeProjectionPage() {
                   {!byWeeks && <td className={td}>{fmt(row.weeks, 1)}</td>}
                   <td className={`${td} text-rose-500`}>€{fmt(row.commissions)}</td>
                   <td className={`${td} text-amber-500`}>€{fmt(row.tax)}</td>
+                  <td className={`${td} text-rose-500`}>{pct(row.commissions + row.tax + row.envFee, row.revenue)}</td>
+                  <td className={`${td} text-amber-500`}>{pct(row.tax, row.revenue)}</td>
                   <td className={`${td} text-teal-500`}>€{fmt(row.envFee)}</td>
-                  <td className={`${td} font-extrabold text-emerald-500`}>€{fmt(row.income)}</td>
+                  <td className={`${td} font-extrabold text-emerald-500`}>
+                    €{fmt(row.income)} <span className={`font-semibold text-[11px] ${muted}`}>({pct(row.income, row.revenue)})</span>
+                  </td>
                 </tr>
               ))}
             </tbody>

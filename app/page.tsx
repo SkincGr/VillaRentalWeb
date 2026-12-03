@@ -1737,8 +1737,13 @@ export default function ReservationsPage() {
 
                 <div className="flex items-center justify-between border-t border-slate-800/60 pt-2.5 text-base font-black">
                   <span>Net Income (After Tax):</span>
-                  <span className="text-indigo-400">
+                  <span className="text-indigo-400 text-right">
                     €{actualFinancials.netIncomeAfterTax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    {actualFinancials.totalFee > 0 && (
+                      <span className="block text-slate-400 font-semibold text-[11px]">
+                        {((actualFinancials.netIncomeAfterTax / actualFinancials.totalFee) * 100).toLocaleString('el-GR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% των εσόδων
+                      </span>
+                    )}
                   </span>
                 </div>
               </div>
