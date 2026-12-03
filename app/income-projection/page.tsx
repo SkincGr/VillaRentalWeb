@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useMemo } from 'react';
 import { Calculator } from 'lucide-react';
-import { Reservation, House, TaxKlimaka, TaxKlimakaItem, Platform, getTaxDiscountPercentage, calculateProgressiveTax } from '@/lib/models';
+import { Reservation, House, TaxKlimaka, TaxKlimakaItem, Platform, calculateProgressiveTax } from '@/lib/models';
 import { useAuth } from '@/context/AuthContext';
 
 const REVENUE_FROM = 10000;
@@ -116,7 +116,6 @@ export default function IncomeProjectionPage() {
     };
   }, [reservations, selectedHouseId, assignedHouseIds, currentYear, firstHistoryYear]);
 
-  const discountPct = getTaxDiscountPercentage(taxKlimaka, currentYear);
   // A positive value typed by the user replaces the historical average daily rate
   const hasCustomRate = Number(customRate) > 0;
   const dailyRate = hasCustomRate ? Number(customRate) : history.avgDailyRate;
@@ -126,7 +125,7 @@ export default function IncomeProjectionPage() {
 
     const buildRow = (revenue: number, days: number) => {
       const commissions = revenue * history.commissionRate;
-      const tax = calculateProgressiveTax(revenue, taxItems, discountPct);
+      const tax = calculateProgressiveTax(revenue, taxItems, taxKlimaka, currentYear);
       const envFee = days * ENV_FEE_PER_DAY;
       return {
         revenue,
@@ -151,7 +150,7 @@ export default function IncomeProjectionPage() {
     }
 
     return { revenueRows, weekRows };
-  }, [history, dailyRate, taxItems, discountPct]);
+  }, [history, dailyRate, taxItems, taxKlimaka, currentYear]);
 
   const byWeeks = activeTab === 'weeks';
   const rows = byWeeks ? weekRows : revenueRows;

@@ -87,46 +87,69 @@ export interface TaxKlimakaItem {
   pososto: number;
 }
 
-export function getTaxDiscountPercentage(taxKlimakaList: TaxKlimaka[] = [], year?: number): number {
-  if (!taxKlimakaList || taxKlimakaList.length === 0) return 5;
+/** The individual (non-company) tax scale that is valid for the given income year. */
+export function getIndividualTaxScale(taxKlimakaList: TaxKlimaka[] = [], year?: number): TaxKlimaka | undefined {
   const targetYear = year || new Date().getFullYear();
-  const match = taxKlimakaList.find(tk => {
-    if (tk.is_company) return false;
+  const individual = (taxKlimakaList || [])
+    .filter(tk => !tk.is_company)
+    .sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
+  const match = individual.find(tk => {
     const startYear = tk.start_date ? parseInt(tk.start_date.split('-')[0], 10) : 2000;
     const endYear = tk.end_date ? parseInt(tk.end_date.split('-')[0], 10) : 2099;
     return targetYear >= startYear && targetYear <= endYear;
   });
-  if (match && typeof match.discount === 'number') {
-    return match.discount;
-  }
-  const nonCompany = taxKlimakaList.find(tk => !tk.is_company);
-  return nonCompany?.discount ?? 5;
+  return match ?? individual[0];
 }
 
-export function calculateProgressiveTax(taxableGrossFee: number, items: TaxKlimakaItem[], discountPct: number = 0): number {
+export function getTaxDiscountPercentage(taxKlimakaList: TaxKlimaka[] = [], year?: number): number {
+  return Number(getIndividualTaxScale(taxKlimakaList, year)?.discount ?? 5);
+}
+
+// Used only when the database brackets are not available
+function fallbackBrackets(year: number): Array<{ from_amount: number; to_amount: number; pososto: number }> {
+  return year >= 2026
+    ? [
+        { from_amount: 0, to_amount: 12000, pososto: 15 },
+        { from_amount: 12000, to_amount: 24000, pososto: 25 },
+        { from_amount: 24000, to_amount: 36000, pososto: 35 },
+        { from_amount: 36000, to_amount: Infinity, pososto: 45 }
+      ]
+    : [
+        { from_amount: 0, to_amount: 12000, pososto: 15 },
+        { from_amount: 12000, to_amount: 35000, pososto: 35 },
+        { from_amount: 35000, to_amount: Infinity, pososto: 45 }
+      ];
+}
+
+/** Progressive tax on rental income, using the scale and discount valid for the income year. */
+export function calculateProgressiveTax(
+  taxableGrossFee: number,
+  items: TaxKlimakaItem[],
+  taxKlimakaList: TaxKlimaka[],
+  year?: number
+): number {
   if (taxableGrossFee <= 0) return 0;
-  
+  const targetYear = year || new Date().getFullYear();
+
   // Subtract discount percentage from taxable amount:
   // e.g. 5% discount -> effective taxable = taxableGrossFee * (1 - discountPct / 100)
-  const effectiveTaxable = discountPct > 0 
-    ? taxableGrossFee * (1 - discountPct / 100) 
-    : taxableGrossFee;
+  const discountPct = getTaxDiscountPercentage(taxKlimakaList, targetYear);
+  const effectiveTaxable = taxableGrossFee * (1 - discountPct / 100);
 
   if (effectiveTaxable <= 0) return 0;
 
-  const brackets = items && items.length > 0 
-    ? items.filter(i => i.f_tax_klimaka_aid === 1).sort((a, b) => a.from_amount - b.from_amount)
-    : [
-        { tax_klimaka_items_aid: 1, f_tax_klimaka_aid: 1, from_amount: 0, to_amount: 12000, pososto: 15 },
-        { tax_klimaka_items_aid: 2, f_tax_klimaka_aid: 1, from_amount: 12000, to_amount: 25000, pososto: 35 },
-        { tax_klimaka_items_aid: 3, f_tax_klimaka_aid: 1, from_amount: 25000, to_amount: 1000000, pososto: 45 }
-      ];
+  const scaleId = getIndividualTaxScale(taxKlimakaList, targetYear)?.tax_range_aid;
+  const scaleItems = (items || []).filter(i => Number(i.f_tax_klimaka_aid) === Number(scaleId));
+  const brackets = scaleItems.length > 0
+    ? [...scaleItems].sort((a, b) => Number(a.from_amount) - Number(b.from_amount))
+    : fallbackBrackets(targetYear);
 
   let totalTax = 0;
   for (const b of brackets) {
-    if (effectiveTaxable > b.from_amount) {
-      const taxableInBracket = Math.min(effectiveTaxable, b.to_amount) - b.from_amount;
-      totalTax += taxableInBracket * (b.pososto / 100);
+    const from = Number(b.from_amount);
+    if (effectiveTaxable > from) {
+      const taxableInBracket = Math.min(effectiveTaxable, Number(b.to_amount)) - from;
+      totalTax += taxableInBracket * (Number(b.pososto) / 100);
     }
   }
   return totalTax;

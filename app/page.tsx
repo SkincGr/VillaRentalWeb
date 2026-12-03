@@ -173,7 +173,7 @@ function computePeriodFinancials(
   const totalCommissions = totalPlatComm + totalMgrComm + perivalon;
   const discountPct = getTaxDiscountPercentage(taxKlimakaList, targetYear);
   const effectiveTaxableAmount = discountPct > 0 ? taxableFee * (1 - discountPct / 100) : taxableFee;
-  const tax = calculateProgressiveTax(taxableFee, taxItems, discountPct);
+  const tax = calculateProgressiveTax(taxableFee, taxItems, taxKlimakaList, targetYear);
   const netIncomeAfterTax = totalNetFee - tax;
 
   return {

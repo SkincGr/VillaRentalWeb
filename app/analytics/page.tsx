@@ -182,7 +182,16 @@ export default function AnalyticsPage() {
     const totalExpenses = expList.reduce((sum, e) => sum + Number(e.expense || 0), 0);
     const targetYear = selectedYear !== 'all' ? Number(selectedYear) : new Date().getFullYear();
     const discountPct = getTaxDiscountPercentage(taxKlimaka, targetYear);
-    const tax = calculateProgressiveTax(taxableGrossRevenue, taxItems, discountPct);
+    // Tax is progressive per income year, so every year uses its own scale
+    const taxableByYear = new Map<number, number>();
+    resList.forEach(r => {
+      if (!isPlatformTaxable(r.platforms)) return;
+      const y = new Date(r.start_date).getFullYear();
+      taxableByYear.set(y, (taxableByYear.get(y) || 0) + Number(r.fee || 0));
+    });
+    const tax = Array.from(taxableByYear).reduce(
+      (sum, [y, amount]) => sum + calculateProgressiveTax(amount, taxItems, taxKlimaka, y), 0
+    );
     const netCleanProfit = netBeforeTaxExp - totalExpenses - tax;
 
     const adr = totalDays > 0 ? totalGrossRevenue / totalDays : 0;
