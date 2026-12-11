@@ -15,7 +15,8 @@ import {
   CalendarRange,
   PieChart,
   Calculator,
-  Scale
+  Scale,
+  Zap
 } from 'lucide-react';
 
 const navItems = [
@@ -28,6 +29,7 @@ const navItems = [
   { name: 'Ανά Έτος', href: '/yearly-summary', icon: CalendarRange },
   { name: 'Προσομοίωση', href: '/income-projection', icon: Calculator },
   { name: 'Ιδιώτης / Εταιρεία', href: '/company-comparison', icon: Scale },
+  { name: 'Ηλεκτρικό Ρεύμα', href: '/electricity', icon: Zap },
 ];
 
 export default function Sidebar() {
