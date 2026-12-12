@@ -30,9 +30,13 @@ const mobileNavItems = [
   { name: 'Έξοδα', href: '/expenses', icon: Receipt },
 ];
 
+const FINANCE_PAGES = ['/income-projection', '/company-comparison', '/analytics', '/yearly-summary'];
+
 export default function Header() {
   const pathname = usePathname();
-  const { user, role, selectedHouseId, setSelectedHouseId, assignedHouseIds, theme, toggleTheme, logout } = useAuth();
+  const { user, role, selectedHouseId, setSelectedHouseId, assignedHouseIds, financeHouseId, theme, toggleTheme, logout } = useAuth();
+  // Financial analyses are always about one house, so "all houses" is not offered there
+  const onFinancePage = FINANCE_PAGES.includes(pathname);
   const [houses, setHouses] = useState<House[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -93,13 +97,15 @@ export default function Header() {
             <Home className="w-4 h-4 text-sky-500 shrink-0" />
             <span className="hidden sm:inline">Προβολή:</span>
             <select
-              value={selectedHouseId}
+              value={onFinancePage ? (financeHouseId ?? '') : selectedHouseId}
               onChange={(e) => setSelectedHouseId(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
               className="bg-transparent focus:outline-none font-bold text-sky-500 cursor-pointer max-w-[140px] sm:max-w-none truncate"
             >
-              <option value="ALL" className={isDark ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}>
-                {role === 'OWNER' ? 'Όλα τα Σπίτια' : 'Όλα τα Σπίτια'}
-              </option>
+              {!onFinancePage && (
+                <option value="ALL" className={isDark ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}>
+                  Όλα τα Σπίτια
+                </option>
+              )}
               {houses.map(h => (
                 <option key={h.house_aid} value={h.house_aid} className={isDark ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}>
                   {h.house_name?.trim() || `Σπίτι #${h.house_aid}`}

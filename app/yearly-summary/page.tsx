@@ -8,10 +8,13 @@ import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend
 } from 'recharts';
 import { TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax } from '@/lib/models';
+import { useAuth } from '@/context/AuthContext';
+import HouseSelect from '@/components/HouseSelect';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Expense {
   expenses_aid: number;
+  f_house_aid: number | null;
   dateis: string | null;
   expense: number;
 }
@@ -30,6 +33,7 @@ interface Reservation {
   end_date: string;
   fee: number;
   canceled: boolean;
+  f_house_aid?: number | null;
   platforms?: Platform | null;
 }
 
@@ -132,8 +136,10 @@ function computeYearFinancials(
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function YearlySummaryPage() {
-  const [reservations, setReservations] = useState<Reservation[]>([]);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const { financeHouseId } = useAuth();
+  const [houses, setHouses] = useState<{ house_aid: number; house_name: string }[]>([]);
+  const [allReservations, setReservations] = useState<Reservation[]>([]);
+  const [allExpenses, setExpenses] = useState<Expense[]>([]);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
   const [loading, setLoading] = useState(true);
@@ -149,6 +155,7 @@ export default function YearlySummaryPage() {
         ]);
 
         setReservations(resJson.reservations || []);
+        setHouses(resJson.houses || []);
         setTaxItems(resJson.taxKlimakaItems || []);
         setTaxKlimaka(resJson.taxKlimaka || []);
         setExpenses(expRes.expenses || []);
@@ -161,6 +168,9 @@ export default function YearlySummaryPage() {
 
   // Build one row per year
   const rows = useMemo(() => {
+    // One house at a time
+    const reservations = allReservations.filter(r => r.f_house_aid === financeHouseId);
+    const expenses = allExpenses.filter(e => e.f_house_aid === financeHouseId);
     const yearSet = new Set<number>();
     reservations.forEach(r => {
       const y = parseInt(r.start_date?.split('-')[0] || '0');
@@ -184,7 +194,7 @@ export default function YearlySummaryPage() {
 
       return { year, fin, expenses: yearExpenses };
     });
-  }, [reservations, expenses, taxItems, taxKlimaka]);
+  }, [allReservations, allExpenses, financeHouseId, taxItems, taxKlimaka]);
 
   // Grand totals
   const totals = useMemo(() => rows.reduce((acc, r) => ({
@@ -223,11 +233,14 @@ export default function YearlySummaryPage() {
     <div className="h-full flex flex-col max-w-6xl mx-auto w-full overflow-hidden space-y-4">
       {/* ── FRAME 1: TOP FIXED FRAME (TITLE & KPI CARDS) ── */}
       <div className="p-4 rounded-2xl border-2 border-slate-800 bg-slate-900 text-white space-y-4 shadow-md shrink-0">
-        <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-white tracking-wide flex items-center gap-2">
             <CalendarDays className="w-6 h-6 text-sky-400" />
             <span>Ανά Έτος</span>
           </h1>
+          <HouseSelect houses={houses} />
+        </div>
+        <div>
           <p className="text-sm text-slate-400 mt-1">
             Ετήσια σύνοψη κρατήσεων, εξόδων, φόρων και καθαρού εισοδήματος
           </p>

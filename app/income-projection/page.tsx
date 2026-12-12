@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Calculator } from 'lucide-react';
+import { Calculator, Wallet, X, Save } from 'lucide-react';
 import { Reservation, House, TaxKlimaka, TaxKlimakaItem, Platform, calculateProgressiveTax } from '@/lib/models';
 import { useAuth } from '@/context/AuthContext';
 
@@ -28,6 +28,21 @@ function diffDays(start: string, end: string): number {
   return Math.max(0, Math.round((e - s) / (1000 * 60 * 60 * 24)));
 }
 
+// Running costs of one rental week (what the user types in the popup, per house)
+const COST_FIELDS = [
+  ['cleaning', 'Καθαρισμός'],
+  ['housekeeper', 'House Keeper'],
+  ['laundry', 'Καθαριστήριο'],
+  ['electricity', 'Ηλεκτρικό'],
+] as const;
+
+type CostField = typeof COST_FIELDS[number][0];
+type WeeklyCosts = Record<CostField, number>;
+type CostForm = Record<CostField, string>;
+
+const weeklyTotal = (c: Partial<WeeklyCosts> | undefined) =>
+  c ? COST_FIELDS.reduce((sum, [field]) => sum + Number(c[field] || 0), 0) : 0;
+
 function fmt(n: number, decimals = 0) {
   return n.toLocaleString('el-GR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
@@ -37,17 +52,23 @@ function pct(part: number, total: number) {
 }
 
 export default function IncomeProjectionPage() {
-  const { theme, assignedHouseIds, selectedHouseId: globalSelectedHouseId } = useAuth();
+  const { theme, assignedHouseIds, financeHouseId, setSelectedHouseId } = useAuth();
 
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [houses, setHouses] = useState<House[]>([]);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
-  const [selectedHouseId, setSelectedHouseId] = useState<number | 'ALL'>('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [activeTab, setActiveTab] = useState<'revenue' | 'weeks'>('revenue');
   const [customRate, setCustomRate] = useState('');
+
+  // Weekly running costs per house, saved in the database
+  const [costs, setCosts] = useState<Record<number, WeeklyCosts>>({});
+  const [showCosts, setShowCosts] = useState(false);
+  const [costForms, setCostForms] = useState<Record<number, CostForm>>({});
+  const [savingCosts, setSavingCosts] = useState(false);
+  const [costsError, setCostsError] = useState('');
 
   const currentYear = new Date().getFullYear();
   const firstHistoryYear = currentYear - (HISTORY_YEARS - 1);
@@ -70,11 +91,23 @@ export default function IncomeProjectionPage() {
       }
     }
     fetchData();
+    loadCosts();
   }, []);
 
-  useEffect(() => {
-    if (globalSelectedHouseId) setSelectedHouseId(globalSelectedHouseId);
-  }, [globalSelectedHouseId]);
+  async function loadCosts() {
+    try {
+      const res = await fetch('/api/house-costs', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const byHouse: Record<number, WeeklyCosts> = {};
+      (json.costs || []).forEach((c: WeeklyCosts & { house_aid: number }) => {
+        byHouse[c.house_aid] = { cleaning: c.cleaning, housekeeper: c.housekeeper, laundry: c.laundry, electricity: c.electricity };
+      });
+      setCosts(byHouse);
+    } catch (err) {
+      console.error('Costs fetch error:', err);
+    }
+  }
 
   const visibleHouses = assignedHouseIds.length > 0
     ? houses.filter(h => assignedHouseIds.includes(h.house_aid))
@@ -90,7 +123,7 @@ export default function IncomeProjectionPage() {
     reservations.forEach(r => {
       if (r.canceled || !isPlatformTaxable(r.platforms)) return;
       if (assignedHouseIds.length > 0 && r.f_house_aid && !assignedHouseIds.includes(r.f_house_aid)) return;
-      if (selectedHouseId !== 'ALL' && r.f_house_aid !== selectedHouseId) return;
+      if (financeHouseId === null || r.f_house_aid !== financeHouseId) return;
 
       const year = parseInt((r.start_date || '').slice(0, 4), 10);
       if (!(year >= firstHistoryYear && year <= currentYear)) return;
@@ -114,11 +147,14 @@ export default function IncomeProjectionPage() {
       avgDailyRate: days > 0 ? fee / days : 0,
       commissionRate: fee > 0 ? commissions / fee : 0,
     };
-  }, [reservations, selectedHouseId, assignedHouseIds, currentYear, firstHistoryYear]);
+  }, [reservations, financeHouseId, assignedHouseIds, currentYear, firstHistoryYear]);
 
   // A positive value typed by the user replaces the historical average daily rate
   const hasCustomRate = Number(customRate) > 0;
   const dailyRate = hasCustomRate ? Number(customRate) : history.avgDailyRate;
+
+  // Cost of one rental week of the selected house
+  const weeklyCost = financeHouseId !== null ? weeklyTotal(costs[financeHouseId]) : 0;
 
   const { revenueRows, weekRows } = useMemo(() => {
     if (history.count === 0 || dailyRate <= 0) return { revenueRows: [], weekRows: [] };
@@ -127,6 +163,8 @@ export default function IncomeProjectionPage() {
       const commissions = revenue * history.commissionRate;
       const tax = calculateProgressiveTax(revenue, taxItems, taxKlimaka, currentYear);
       const envFee = days * ENV_FEE_PER_DAY;
+      const income = revenue - commissions - tax - envFee;
+      const expenses = (days / 7) * weeklyCost;
       return {
         revenue,
         days,
@@ -134,7 +172,9 @@ export default function IncomeProjectionPage() {
         commissions,
         tax,
         envFee,
-        income: revenue - commissions - tax - envFee,
+        income,
+        expenses,
+        finalAmount: income - expenses,
       };
     };
 
@@ -150,7 +190,46 @@ export default function IncomeProjectionPage() {
     }
 
     return { revenueRows, weekRows };
-  }, [history, dailyRate, taxItems, taxKlimaka, currentYear]);
+  }, [history, dailyRate, weeklyCost, taxItems, taxKlimaka, currentYear]);
+
+  function openCosts() {
+    const forms: Record<number, CostForm> = {};
+    visibleHouses.forEach(h => {
+      const c = costs[h.house_aid];
+      forms[h.house_aid] = Object.fromEntries(
+        COST_FIELDS.map(([field]) => [field, c && c[field] ? String(c[field]) : ''])
+      ) as CostForm;
+    });
+    setCostForms(forms);
+    setCostsError('');
+    setShowCosts(true);
+  }
+
+  async function saveCosts() {
+    setSavingCosts(true);
+    setCostsError('');
+    try {
+      for (const house of visibleHouses) {
+        const form = costForms[house.house_aid];
+        if (!form) continue;
+        const res = await fetch('/api/house-costs', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ houseId: house.house_aid, ...Object.fromEntries(COST_FIELDS.map(([field]) => [field, Number(form[field] || 0)])) })
+        });
+        if (!res.ok) {
+          const json = await res.json().catch(() => ({}));
+          throw new Error(json?.error || `HTTP ${res.status}`);
+        }
+      }
+      await loadCosts();
+      setShowCosts(false);
+    } catch (err: any) {
+      setCostsError(err.message || 'Αποτυχία αποθήκευσης');
+    } finally {
+      setSavingCosts(false);
+    }
+  }
 
   const byWeeks = activeTab === 'weeks';
   const rows = byWeeks ? weekRows : revenueRows;
@@ -172,13 +251,12 @@ export default function IncomeProjectionPage() {
           <label className="flex items-center gap-1.5 text-xs font-semibold">
             <span className={muted}>Βίλα</span>
             <select
-              value={selectedHouseId}
-              onChange={(e) => setSelectedHouseId(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+              value={financeHouseId ?? ''}
+              onChange={(e) => setSelectedHouseId(Number(e.target.value))}
               className={`px-2.5 py-1 rounded-xl border text-xs sm:text-sm font-bold focus:outline-none cursor-pointer ${
                 isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
               }`}
             >
-              <option value="ALL">Όλες</option>
               {visibleHouses.map(h => (
                 <option key={h.house_aid} value={h.house_aid}>{h.house_name}</option>
               ))}
@@ -208,6 +286,17 @@ export default function IncomeProjectionPage() {
             ))}
           </div>
 
+          <button
+            type="button"
+            onClick={openCosts}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+              isDark ? 'bg-slate-800/80 border-slate-700 text-amber-300 hover:text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100'
+            }`}
+          >
+            <Wallet className="w-4 h-4" />
+            <span>Έξοδα ανά εβδομάδα</span>
+          </button>
+
           <div className="flex items-center gap-2 text-xs font-semibold">
             <label htmlFor="custom-rate" className={muted}>Νέα τιμή ημέρας €</label>
             <input
@@ -236,6 +325,12 @@ export default function IncomeProjectionPage() {
             <span>Μέση τιμή ημέρας: <b className="text-emerald-500">€{fmt(history.avgDailyRate)}</b></span>
             {hasCustomRate && <span>Υπολογισμός με: <b className="text-sky-500">€{fmt(dailyRate)}/ημέρα</b></span>}
             <span>Μέσες προμήθειες: <b className="text-rose-500">{fmt(history.commissionRate * 100, 1)}%</b></span>
+            <span>
+              Έξοδα ανά εβδομάδα ενοικίασης:{' '}
+              {weeklyCost > 0
+                ? <b className="text-orange-500">€{fmt(weeklyCost, weeklyCost % 1 === 0 ? 0 : 2)}</b>
+                : <b className="text-slate-500">δεν έχουν οριστεί</b>}
+            </span>
             <span>Βάση: {history.count} φορολογητέες κρατήσεις, {history.days} ημέρες ({firstHistoryYear}–{currentYear})</span>
           </div>
         )}
@@ -264,6 +359,8 @@ export default function IncomeProjectionPage() {
                 <th className={th} title="Φόρος ως % των εσόδων">Φόρος %</th>
                 <th className={th}>Περιβάλλον</th>
                 <th className={th}>Income</th>
+                <th className={th} title="Κόστος εβδομάδας × εβδομάδες ενοικίασης">Έξοδα</th>
+                <th className={th} title="Income − Έξοδα">Τελικό Ποσό</th>
               </tr>
             </thead>
             <tbody>
@@ -281,12 +378,97 @@ export default function IncomeProjectionPage() {
                   <td className={`${td} font-extrabold text-emerald-500`}>
                     €{fmt(row.income)} <span className={`font-semibold text-[11px] ${muted}`}>({pct(row.income, row.revenue)})</span>
                   </td>
+                  <td className={`${td} text-orange-500`}>€{fmt(row.expenses)}</td>
+                  <td className={`${td} font-extrabold ${row.finalAmount >= 0 ? 'text-indigo-400' : 'text-rose-500'}`}>
+                    €{fmt(row.finalAmount)} <span className={`font-semibold text-[11px] ${muted}`}>({pct(row.finalAmount, row.revenue)})</span>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+
+      {showCosts && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+          <div className={`w-full max-w-2xl rounded-2xl border p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto ${panel}`}>
+            <div className="flex items-center justify-between border-b border-slate-800/60 pb-3">
+              <div className="flex items-center gap-2.5">
+                <Wallet className="w-5 h-5 text-amber-400" />
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold">Έξοδα ανά εβδομάδα ενοικίασης</h3>
+                  <p className={`text-xs ${muted}`}>Ανά σπίτι, σε €. Χρησιμοποιούνται στον πίνακα για κάθε εβδομάδα ενοικίασης.</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setShowCosts(false)} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {visibleHouses.length === 0 ? (
+              <p className={`text-sm py-6 text-center ${muted}`}>Δεν υπάρχει σπίτι για να καταχωρήσεις έξοδα.</p>
+            ) : (
+              <div className="space-y-3">
+                {visibleHouses.map(house => {
+                  const form = costForms[house.house_aid];
+                  if (!form) return null;
+                  const total = COST_FIELDS.reduce((sum, [field]) => sum + Number(form[field] || 0), 0);
+                  return (
+                    <div key={house.house_aid} className={`p-3.5 rounded-xl border space-y-3 ${isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-sm">{house.house_name?.trim()}</span>
+                        <span className={`text-xs font-semibold ${muted}`}>
+                          Σύνολο / εβδομάδα: <b className="text-orange-500 text-sm">€{fmt(total, total % 1 === 0 ? 0 : 2)}</b>
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {COST_FIELDS.map(([field, label]) => (
+                          <label key={field} className="block text-xs font-semibold">
+                            <span className={`block mb-1 ${muted}`}>{label}</span>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="1"
+                              value={form[field]}
+                              onChange={(e) => setCostForms(prev => ({ ...prev, [house.house_aid]: { ...prev[house.house_aid], [field]: e.target.value } }))}
+                              placeholder="0"
+                              className={`w-full px-2.5 py-2 rounded-xl border text-sm font-bold text-right focus:outline-none focus:border-amber-500 ${
+                                isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                              }`}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {costsError && <p className="text-xs font-semibold text-rose-500">Σφάλμα: {costsError}</p>}
+
+            <div className="pt-3 border-t border-slate-800/60 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCosts(false)}
+                className={`px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer ${isDark ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'}`}
+              >
+                Ακύρωση
+              </button>
+              <button
+                type="button"
+                onClick={saveCosts}
+                disabled={savingCosts || visibleHouses.length === 0}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-black flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingCosts ? 'Αποθήκευση...' : 'Αποθήκευση'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
 
 interface Expense {
   expenses_aid: number;
+  f_house_aid: number | null;
   dateis: string | null;
   expense: number;
 }
@@ -50,7 +51,7 @@ function fmt(n: number) {
 }
 
 export default function AnalyticsPage() {
-  const { theme } = useAuth();
+  const { theme, financeHouseId, setSelectedHouseId } = useAuth();
   const isDark = theme === 'dark';
 
   const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -61,7 +62,6 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
 
   const [selectedYear, setSelectedYear] = useState<string>('all');
-  const [selectedHouse, setSelectedHouse] = useState<string>('all');
 
   useEffect(() => {
     fetchData();
@@ -118,14 +118,13 @@ export default function AnalyticsPage() {
         const y = new Date(r.start_date).getFullYear().toString();
         if (y !== selectedYear) return false;
       }
-      if (selectedHouse !== 'all') {
-        if (String(r.f_house_aid) !== selectedHouse) return false;
-      }
+      if (r.f_house_aid !== financeHouseId) return false;
       return true;
     });
 
     const expList = expenses.filter(e => {
       if (!e.dateis) return false;
+      if (e.f_house_aid !== financeHouseId) return false;
       if (selectedYear !== 'all') {
         const y = e.dateis.split('T')[0].split('-')[0];
         if (y !== selectedYear) return false;
@@ -134,7 +133,7 @@ export default function AnalyticsPage() {
     });
 
     return { resList, expList };
-  }, [reservations, expenses, selectedYear, selectedHouse]);
+  }, [reservations, expenses, selectedYear, financeHouseId]);
 
   // Comprehensive Financial Metrics
   const financials = useMemo(() => {
@@ -327,12 +326,11 @@ export default function AnalyticsPage() {
             <div className="flex items-center gap-1.5 bg-slate-800/80 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs font-semibold">
               <Building2 className="w-3.5 h-3.5 text-violet-400" />
               <select
-                value={selectedHouse}
-                onChange={(e) => setSelectedHouse(e.target.value)}
+                value={financeHouseId ?? ''}
+                onChange={(e) => setSelectedHouseId(Number(e.target.value))}
                 aria-label="Επιλογή Σπιτιού"
                 className="bg-transparent text-slate-200 outline-none cursor-pointer pr-2 font-bold"
               >
-                <option value="all" className="bg-slate-900 text-white">Όλα τα Σπίτια</option>
                 {houses.map(h => (
                   <option key={h.house_aid} value={String(h.house_aid)} className="bg-slate-900 text-white">
                     {h.house_name}

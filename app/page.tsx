@@ -203,6 +203,8 @@ export default function ReservationsPage() {
   const [platforms, setPlatforms] = useState<Platform[]>([]);
   const [nationalities, setNationalities] = useState<Nationality[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  // Registered expenses (already limited by the server to the houses of this user)
+  const [expenses, setExpenses] = useState<{ f_house_aid: number | null; dateis: string | null; expense: number }[]>([]);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
   const [loading, setLoading] = useState(true);
@@ -217,6 +219,8 @@ export default function ReservationsPage() {
   // Main Modals
   const [selectedRes, setSelectedRes] = useState<Reservation | null>(null);
   const [showFinancialModal, setShowFinancialModal] = useState<boolean>(false);
+  // The financial report is about one house; this is the one chosen inside the popup
+  const [financialHouseId, setFinancialHouseId] = useState<number | null>(null);
   
   // Reservation Form Modal (Create or Edit)
   const [resFormModal, setResFormModal] = useState<{
@@ -322,6 +326,17 @@ export default function ReservationsPage() {
       console.error('Fetch error:', err);
     } finally {
       setLoading(false);
+    }
+
+    // The expenses only feed the financial report, so a failure must not break the page
+    try {
+      const expRes = await fetch(`/api/expenses?t=${Date.now()}`, { cache: 'no-store' });
+      if (expRes.ok) {
+        const expJson = await expRes.json();
+        setExpenses(expJson.expenses || []);
+      }
+    } catch (err) {
+      console.error('Expenses fetch error:', err);
     }
   }
 
@@ -689,6 +704,34 @@ export default function ReservationsPage() {
 
   const cancellationLoss = Math.max(0, potentialFinancials.netIncomeAfterTax - actualFinancials.netIncomeAfterTax);
 
+  // The financial report is always about ONE house, never about all of them together:
+  // the selected house, else the first of yours, and it can be changed inside the popup
+  const reportHouseId = financialHouseId ?? (selectedHouseId !== 'ALL' ? selectedHouseId : (houses[0]?.house_aid ?? null));
+  const reportReservations = reservations.filter(res =>
+    res.f_house_aid === reportHouseId && getYearFromIso(res.start_date) === selectedYear
+  );
+  const reportFinancials = computePeriodFinancials(reportReservations, taxItems, taxKlimaka, Number(selectedYear));
+  const reportPotential = computePeriodFinancials(
+    reportReservations.map(r => ({ ...r, canceled: false })),
+    taxItems,
+    taxKlimaka,
+    Number(selectedYear)
+  );
+  const reportCancellationLoss = Math.max(0, reportPotential.netIncomeAfterTax - reportFinancials.netIncomeAfterTax);
+
+  // Expenses registered for that house in the shown year, and what is left of the net income
+  const reportExpenses = expenses
+    .filter(e => e.f_house_aid === reportHouseId && (e.dateis || '').slice(0, 4) === selectedYear)
+    .reduce((sum, e) => sum + Number(e.expense || 0), 0);
+  const reportFinalAmount = reportFinancials.netIncomeAfterTax - reportExpenses;
+
+  const openFinancialModal = () => {
+    setFinancialHouseId(selectedHouseId !== 'ALL' ? selectedHouseId : (houses[0]?.house_aid ?? null));
+    setShowFinancialModal(true);
+  };
+  const formatPercent = (value: number) =>
+    `${value.toLocaleString('el-GR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+
   const isDark = theme === 'dark';
 
   return (
@@ -790,7 +833,7 @@ export default function ReservationsPage() {
             {/* Mobile-only: Financial Summary Button placed in Top Row */}
             <button
               type="button"
-              onClick={() => setShowFinancialModal(true)}
+              onClick={openFinancialModal}
               className="sm:hidden flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer shadow-sm active:scale-95"
               title="Αναλυτικά Οικονομικά Στοιχεία & Φόρος"
             >
@@ -826,7 +869,7 @@ export default function ReservationsPage() {
             <span className="hidden sm:inline">•</span>
             <button
               type="button"
-              onClick={() => setShowFinancialModal(true)}
+              onClick={openFinancialModal}
               className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer shadow-sm active:scale-95"
               title="Αναλυτικά Οικονομικά Στοιχεία & Φόρος"
             >
@@ -1619,7 +1662,7 @@ export default function ReservationsPage() {
                 </div>
                 <div>
                   <h3 className="text-lg font-extrabold tracking-tight">Οικονομική Αναφορά {selectedYear}</h3>
-                  <p className="text-xs text-slate-400">Συνολικά στοιχεία έτους (περιλαμβάνει όλες τις εγγραφές)</p>
+                  <p className="text-xs text-slate-400">Συνολικά στοιχεία έτους για ένα σπίτι (περιλαμβάνει όλες τις εγγραφές)</p>
                 </div>
               </div>
               <button
@@ -1632,13 +1675,30 @@ export default function ReservationsPage() {
             </div>
 
             <div className="space-y-4 text-xs">
+              {houses.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-400 font-semibold">Σπίτι:</span>
+                  <select
+                    value={reportHouseId ?? ''}
+                    onChange={(e) => setFinancialHouseId(Number(e.target.value))}
+                    className={`flex-1 px-3 py-2 rounded-xl border text-xs font-bold focus:outline-none cursor-pointer ${
+                      isDark ? 'bg-slate-950 border-slate-700 text-sky-300' : 'bg-white border-slate-300 text-sky-700'
+                    }`}
+                  >
+                    {houses.map(h => (
+                      <option key={h.house_aid} value={h.house_aid}>{h.house_name?.trim()}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className={`p-4 rounded-xl border space-y-2.5 ${isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 flex items-center gap-1.5 font-semibold">
                     <Receipt className="w-4 h-4 text-sky-400" />
                     Reservations:
                   </span>
-                  <span className="font-bold text-sm text-sky-400">{actualFinancials.activeCount}</span>
+                  <span className="font-bold text-sm text-sky-400">{reportFinancials.activeCount}</span>
                 </div>
 
                 <div className="flex items-center justify-between">
@@ -1646,15 +1706,15 @@ export default function ReservationsPage() {
                     <Ban className="w-4 h-4 text-rose-400" />
                     Cancelation:
                   </span>
-                  <span className="font-bold text-sm text-rose-400">{actualFinancials.cancelCount}</span>
+                  <span className="font-bold text-sm text-rose-400">{reportFinancials.cancelCount}</span>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-slate-800/60 pt-2">
                   <span className="text-slate-400 font-semibold">Fee:</span>
                   <span className="font-bold text-sm">
-                    €{actualFinancials.totalFee.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    €{reportFinancials.totalFee.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                     <span className="ml-1 text-slate-400 font-normal text-[11px]">
-                      (€{actualFinancials.taxableFee.toLocaleString('el-GR', { minimumFractionDigits: 2 })} taxable)
+                      (€{reportFinancials.taxableFee.toLocaleString('el-GR', { minimumFractionDigits: 2 })} taxable)
                     </span>
                   </span>
                 </div>
@@ -1662,9 +1722,9 @@ export default function ReservationsPage() {
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 font-semibold">Days:</span>
                   <span className="font-bold text-sm">
-                    {actualFinancials.totalDays} ημέρες
+                    {reportFinancials.totalDays} ημέρες
                     <span className="ml-1 text-slate-400 font-normal text-[11px]">
-                      ({actualFinancials.taxableDays} taxable)
+                      ({reportFinancials.taxableDays} taxable)
                     </span>
                   </span>
                 </div>
@@ -1679,31 +1739,31 @@ export default function ReservationsPage() {
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Platform Commission:</span>
                   <span className="font-semibold text-rose-400">
-                    €{actualFinancials.totalPlatComm.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    €{reportFinancials.totalPlatComm.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Manager Commission:</span>
                   <span className="font-semibold text-indigo-400">
-                    €{actualFinancials.totalMgrComm.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    €{reportFinancials.totalMgrComm.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 flex items-center gap-1">
                     <Trees className="w-3.5 h-3.5 text-emerald-400" />
-                    Περιβάλλον ({actualFinancials.taxableDays} ημ. * €15):
+                    Περιβάλλον ({reportFinancials.taxableDays} ημ. * €15):
                   </span>
                   <span className="font-semibold text-emerald-400">
-                    €{actualFinancials.perivalon.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    €{reportFinancials.perivalon.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-slate-800/60 pt-2 font-bold text-sm">
                   <span>Σύνολο Commissions:</span>
                   <span className="text-amber-400">
-                    €{actualFinancials.totalCommissions.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    €{reportFinancials.totalCommissions.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
               </div>
@@ -1717,31 +1777,55 @@ export default function ReservationsPage() {
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Income (Net Fee):</span>
                   <span className="font-extrabold text-sm text-emerald-400">
-                    €{actualFinancials.totalNetFee.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    €{reportFinancials.totalNetFee.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">
                     Φόρος (Progressive Tax):
-                    {actualFinancials.discountPct > 0 && (
+                    {reportFinancials.discountPct > 0 && (
                       <span className="text-amber-400 text-[10px] ml-1">
-                        (-{actualFinancials.discountPct}% έκπτωση)
+                        (-{reportFinancials.discountPct}% έκπτωση)
                       </span>
                     )}
                   </span>
                   <span className="font-bold text-sm text-rose-400">
-                    -€{actualFinancials.tax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    -€{reportFinancials.tax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-slate-800/60 pt-2.5 text-base font-black">
                   <span>Net Income (After Tax):</span>
                   <span className="text-indigo-400 text-right">
-                    €{actualFinancials.netIncomeAfterTax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
-                    {actualFinancials.totalFee > 0 && (
+                    €{reportFinancials.netIncomeAfterTax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    {reportFinancials.totalFee > 0 && (
                       <span className="block text-slate-400 font-semibold text-[11px]">
-                        {((actualFinancials.netIncomeAfterTax / actualFinancials.totalFee) * 100).toLocaleString('el-GR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% των εσόδων
+                        {((reportFinancials.netIncomeAfterTax / reportFinancials.totalFee) * 100).toLocaleString('el-GR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% των εσόδων
+                      </span>
+                    )}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">Έξοδα:</span>
+                  <span className="font-bold text-sm text-orange-400">
+                    -€{reportExpenses.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    {reportFinancials.netIncomeAfterTax > 0 && (
+                      <span className="ml-1 text-slate-400 font-semibold text-[11px]">
+                        ({formatPercent((reportExpenses / reportFinancials.netIncomeAfterTax) * 100)})
+                      </span>
+                    )}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-slate-800/60 pt-2.5 text-base font-black">
+                  <span>Τελικό Ποσό:</span>
+                  <span className={`${reportFinalAmount >= 0 ? 'text-emerald-400' : 'text-rose-400'} text-right`}>
+                    €{reportFinalAmount.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    {reportFinancials.totalFee > 0 && (
+                      <span className="block text-slate-400 font-semibold text-[11px]">
+                        {formatPercent((reportFinalAmount / reportFinancials.totalFee) * 100)} των εσόδων
                       </span>
                     )}
                   </span>
@@ -1755,11 +1839,11 @@ export default function ReservationsPage() {
                     Απώλεια Λόγω Ακυρώσεων:
                   </span>
                   <span className="text-base text-rose-400 font-extrabold">
-                    -€{cancellationLoss.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    -€{reportCancellationLoss.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
                 <p className="text-[11px] opacity-80 leading-relaxed">
-                  * Υπολογίζεται ως η διαφορά του Net Income αν δεν υπήρχε καμία ακύρωση (€{potentialFinancials.netIncomeAfterTax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}) με το τρέχον Net Income (€{actualFinancials.netIncomeAfterTax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}).
+                  * Υπολογίζεται ως η διαφορά του Net Income αν δεν υπήρχε καμία ακύρωση (€{reportPotential.netIncomeAfterTax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}) με το τρέχον Net Income (€{reportFinancials.netIncomeAfterTax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}).
                 </p>
               </div>
             </div>

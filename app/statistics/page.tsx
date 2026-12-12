@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import HouseSelect from '@/components/HouseSelect';
 import {
   PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer,
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
@@ -36,6 +37,7 @@ const DURATION_BUCKETS = [
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface RawExpense {
   expenses_aid: number;
+  f_house_aid: number | null;
   f_expcategory_aid: number | null;
   dateis: string | null;
   expense: number;
@@ -298,12 +300,13 @@ function SectionDivider({ icon: Icon, title, subtitle, color }: { icon: any; tit
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function StatisticsPage() {
-  const { theme } = useAuth();
+  const { theme, financeHouseId } = useAuth();
   const isDark = theme === 'dark';
 
   const [reservations, setReservations] = useState<RawReservation[]>([]);
   const [expenses, setExpenses] = useState<RawExpense[]>([]);
   const [housePeriods, setHousePeriods] = useState<Record<number, HousePeriodEntry[]>>({});
+  const [allHouses, setAllHouses] = useState<{ house_aid: number; house_name: string }[]>([]);
   const [loading, setLoading] = useState(true);
 
   // House analysis state
@@ -356,6 +359,7 @@ export default function StatisticsPage() {
         if (isMounted) {
           setReservations(items as RawReservation[]);
           setHousePeriods(normalizedPeriods);
+          setAllHouses(Array.isArray(json?.houses) ? json.houses : []);
           setExpenses(Array.isArray(expJson?.expenses) ? expJson.expenses : []);
         }
       } catch (err) {
@@ -535,6 +539,7 @@ export default function StatisticsPage() {
 
     for (const exp of expenses) {
       if (!exp.dateis) continue;
+      if (exp.f_house_aid !== financeHouseId) continue;   // expenses are shown for one house
       const yr = getYear(exp.dateis);
       if (isNaN(yr)) continue;
       const catName = exp.expcategory?.expcategory || 'Χωρίς κατηγορία';
@@ -559,7 +564,7 @@ export default function StatisticsPage() {
       totalAllExpenses: grandTotal,
       expCategoryTotals: catTotalsMap,
     };
-  }, [expenses]);
+  }, [expenses, financeHouseId]);
 
   return (
     <div className={`h-full flex flex-col max-w-7xl mx-auto w-full overflow-hidden space-y-4 ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
@@ -978,8 +983,11 @@ export default function StatisticsPage() {
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-bold text-emerald-300">
-                      Σύνολο: €{totalAllExpenses.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <HouseSelect houses={allHouses} />
+                      <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-bold text-emerald-300">
+                        Σύνολο: €{totalAllExpenses.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                      </div>
                     </div>
                   </div>
 

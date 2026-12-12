@@ -7,6 +7,7 @@ import { Scale, RotateCcw } from 'lucide-react';
 import { Reservation, Platform, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage } from '@/lib/models';
 import { ComparisonInput, compareScenarios, atRevenue, findBreakEven } from '@/lib/companyComparison';
 import { useAuth } from '@/context/AuthContext';
+import HouseSelect from '@/components/HouseSelect';
 
 const STORAGE_KEY = 'vr-company-comparison';
 const SAMPLE_REVENUES = [10000, 20000, 30000, 40000, 50000, 60000, 80000, 100000];
@@ -83,7 +84,8 @@ function fmt(n: number) {
 }
 
 export default function CompanyComparisonPage() {
-  const { theme, assignedHouseIds } = useAuth();
+  const { theme, financeHouseId } = useAuth();
+  const [houses, setHouses] = useState<{ house_aid: number; house_name: string }[]>([]);
 
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
@@ -91,24 +93,28 @@ export default function CompanyComparisonPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [typed, setTyped] = useState<Partial<Record<FieldKey, string>>>({});
-  const [restored, setRestored] = useState(false);
+  // The house whose typed values are currently loaded (typed values are kept per house)
+  const [restoredFor, setRestoredFor] = useState<number | null>(null);
 
   const currentYear = new Date().getFullYear();
 
   useEffect(() => {
+    if (financeHouseId === null) return;
+    let loaded: Partial<Record<FieldKey, string>> = {};
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) setTyped(JSON.parse(saved));
+      const saved = localStorage.getItem(`${STORAGE_KEY}:${financeHouseId}`);
+      if (saved) loaded = JSON.parse(saved);
     } catch { /* storage unavailable */ }
-    setRestored(true);
-  }, []);
+    setTyped(loaded);
+    setRestoredFor(financeHouseId);
+  }, [financeHouseId]);
 
   useEffect(() => {
-    if (!restored) return;
+    if (financeHouseId === null || restoredFor !== financeHouseId) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(typed));
+      localStorage.setItem(`${STORAGE_KEY}:${financeHouseId}`, JSON.stringify(typed));
     } catch { /* storage unavailable */ }
-  }, [typed, restored]);
+  }, [typed, restoredFor, financeHouseId]);
 
   useEffect(() => {
     async function fetchData() {
@@ -117,6 +123,7 @@ export default function CompanyComparisonPage() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         setReservations(json.reservations || []);
+        setHouses(json.houses || []);
         setTaxItems(json.taxKlimakaItems || []);
         setTaxKlimaka(json.taxKlimaka || []);
       } catch (err) {
@@ -134,7 +141,7 @@ export default function CompanyComparisonPage() {
     let revenue = 0, days = 0, platform = 0, manager = 0;
     reservations.forEach(r => {
       if (r.canceled || !isPlatformTaxable(r.platforms)) return;
-      if (assignedHouseIds.length > 0 && r.f_house_aid && !assignedHouseIds.includes(r.f_house_aid)) return;
+      if (r.f_house_aid !== financeHouseId) return;
       if (!r.start_date?.startsWith(String(currentYear))) return;
       const fee = Number(r.fee || 0);
       const resDays = Math.round((new Date(r.end_date).getTime() - new Date(r.start_date).getTime()) / 86400000);
@@ -153,7 +160,7 @@ export default function CompanyComparisonPage() {
       platformPct: Math.round(platform / revenue * 1000) / 10,
       managerPct: Math.round(manager / (revenue - platform) * 1000) / 10,
     };
-  }, [reservations, assignedHouseIds, currentYear]);
+  }, [reservations, financeHouseId, currentYear]);
 
   const input = useMemo(() => {
     const result = { ...defaults };
@@ -212,6 +219,7 @@ export default function CompanyComparisonPage() {
           <Scale className="w-6 h-6 text-sky-500" />
           <span>Ιδιώτης ή Εταιρεία</span>
         </h1>
+        <HouseSelect houses={houses} />
         {!loading && !error && (
           <div className={`px-3 py-1.5 rounded-xl text-sm font-extrabold border ${
             companyWins ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-500' : 'bg-amber-500/10 border-amber-500/40 text-amber-500'
