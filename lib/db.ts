@@ -19,6 +19,22 @@ export async function query<T = any>(text: string, params: unknown[] = []): Prom
   return result.rows as T[];
 }
 
+/** Runs `work` in one transaction: commits when it resolves, rolls back when it throws. */
+export async function withTransaction<T>(work: (run: (text: string, params?: unknown[]) => Promise<any[]>) => Promise<T>): Promise<T> {
+  const client = await getPool().connect();
+  try {
+    await client.query('begin');
+    const result = await work(async (text, params = []) => (await client.query(text, params as any[])).rows);
+    await client.query('commit');
+    return result;
+  } catch (err) {
+    await client.query('rollback').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 function ident(name: string): string {
   if (!/^[a-z_][a-z0-9_]*$/.test(name)) {
     throw new Error(`Invalid identifier: ${name}`);

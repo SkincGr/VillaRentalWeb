@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { query, errorMessage } from '@/lib/db';
+import { readSession } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +14,13 @@ export async function GET(request: Request) {
 
     if ((role !== 'MANAGER' && role !== 'OWNER') || !Number.isInteger(id)) {
       return NextResponse.json({ error: 'Invalid role or id' }, { status: 400 });
+    }
+
+    // A user may only read their own profile
+    const session = await readSession(request);
+    const ownId = session?.role === 'MANAGER' ? session.managerId : session?.ownerId;
+    if (!session || session.role !== role || ownId !== id) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const [profileRows, houseRows] = role === 'MANAGER'

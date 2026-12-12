@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import { updateRows, errorMessage } from '@/lib/db';
+import { allowedHouseIds, forbidden, requireSession, reservationOwnership } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const session = await requireSession(request);
+  if (session instanceof NextResponse) return session;
   try {
     const body = await request.json();
     const {
@@ -30,6 +33,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Missing reser_id' }, { status: 400 });
     }
 
+    // The reservation must be in one of your houses, and may only move to another of your houses
+    const current = await reservationOwnership(Number(reser_id));
+    if (!current) {
+      return NextResponse.json({ error: 'Reservation not found' }, { status: 404 });
+    }
+    const houseIds = await allowedHouseIds(session);
+    const targetHouseId = Number(f_house_aid) || current.houseId;
+    if (current.houseId === null || !houseIds.includes(current.houseId) || targetHouseId === null || !houseIds.includes(targetHouseId)) {
+      return forbidden();
+    }
+    // Customer details can only be edited for the customer of this very reservation
+    if (f_custom_id && Number(f_custom_id) !== current.customerId) {
+      return NextResponse.json({ error: 'Customer does not belong to this reservation' }, { status: 400 });
+    }
+
     // 1. If customer ID exists, update customer name & nationality
     if (f_custom_id) {
       const custUpdate: Record<string, unknown> = {};
@@ -49,7 +67,7 @@ export async function POST(request: Request) {
       start_date: start_date ? new Date(start_date).toISOString() : undefined,
       end_date: end_date ? new Date(end_date).toISOString() : undefined,
       f_platform_id: Number(f_platform_id),
-      f_house_aid: Number(f_house_aid || 1),
+      f_house_aid: targetHouseId,
       notes: notes || null,
       comments: comments || null,
       advanced_payment: (advanced_payment !== undefined && advanced_payment !== null) ? Number(advanced_payment) : 0,

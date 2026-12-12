@@ -1,19 +1,32 @@
 import { NextResponse } from 'next/server';
 import { query, RESERVATION_WITH_RELATIONS, CUSTOMER_WITH_NATIONALITY, errorMessage } from '@/lib/db';
+import { allowedHouseIds, customerInScopeSql, requireSession } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export async function GET() {
+// Only the houses of the logged-in user, with their reservations and customers
+export async function GET(request: Request) {
+  const session = await requireSession(request);
+  if (session instanceof NextResponse) return session;
   try {
+    const houseIds = await allowedHouseIds(session);
     const [houses, reservations, taxKlimaka, taxItems, platforms, nationalities, customers] = await Promise.all([
-      query('select to_jsonb(h) as row from public.houses h').then(r => r.map(x => x.row)),
-      query(`select ${RESERVATION_WITH_RELATIONS} as row from public.reservations r order by r.start_date asc, r.reser_id`).then(r => r.map(x => x.row)),
+      query('select to_jsonb(h) as row from public.houses h where h.house_aid = any($1::bigint[])', [houseIds]).then(r => r.map(x => x.row)),
+      query(
+        `select ${RESERVATION_WITH_RELATIONS} as row from public.reservations r
+          where r.f_house_aid = any($1::bigint[]) order by r.start_date asc, r.reser_id`,
+        [houseIds]
+      ).then(r => r.map(x => x.row)),
       query('select to_jsonb(t) as row from public.tax_klimaka t').then(r => r.map(x => x.row)),
       query('select to_jsonb(t) as row from public.tax_klimaka_items t order by t.from_amount asc').then(r => r.map(x => x.row)),
       query('select to_jsonb(p) as row from public.platforms p').then(r => r.map(x => x.row)),
       query('select to_jsonb(n) as row from public.nationality n order by n.nationality collate "und-x-icu" asc, n.nationality_aid').then(r => r.map(x => x.row)),
-      query(`select ${CUSTOMER_WITH_NATIONALITY} as row from public.customers c order by c.name collate "und-x-icu" asc, c.custom_id`).then(r => r.map(x => x.row)),
+      query(
+        `select ${CUSTOMER_WITH_NATIONALITY} as row from public.customers c
+          where ${customerInScopeSql('c', '$1')} order by c.name collate "und-x-icu" asc, c.custom_id`,
+        [houseIds]
+      ).then(r => r.map(x => x.row)),
     ]);
 
     let housePeriodsData: any[] = [];
@@ -21,8 +34,9 @@ export async function GET() {
       housePeriodsData = (await query(
         `select to_jsonb(t) as row from (
            select f_house_aid, start_month, start_day, end_month, end_day, efective_startyear, efective_endyear
-           from public.house_to_periods order by efective_startyear asc
-         ) t`
+           from public.house_to_periods where f_house_aid = any($1::bigint[]) order by efective_startyear asc
+         ) t`,
+        [houseIds]
       )).map(x => x.row);
     } catch (err) {
       console.error('API House Periods Error:', err);

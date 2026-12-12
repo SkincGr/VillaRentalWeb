@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { deleteRows, errorMessage } from '@/lib/db';
+import { denyUnlessExpenseAllowed } from '@/lib/access';
+import { ensureExpensesHouseColumn } from '@/lib/schema';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +13,10 @@ export async function POST(request: Request) {
     if (!expenses_aid) {
       return NextResponse.json({ error: 'Missing expenses_aid' }, { status: 400 });
     }
+
+    await ensureExpensesHouseColumn();
+    const denied = await denyUnlessExpenseAllowed(request, expenses_aid);
+    if (denied) return denied;
 
     await deleteRows('expenses', { expenses_aid });
 

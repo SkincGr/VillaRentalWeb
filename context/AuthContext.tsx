@@ -22,6 +22,8 @@ interface AuthContextType {
   selectedHouseId: number | 'ALL';
   setSelectedHouseId: (houseId: number | 'ALL') => void;
   assignedHouseIds: number[];
+  /** The house the financial analyses are about: the selected one, else the first of yours (never "all"). */
+  financeHouseId: number | null;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
   initialized: boolean;
@@ -31,35 +33,45 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const USER_SESSION_KEY = 'vr_user_session';
-const USER_SESSION_COOKIE = 'vr_user_session';
+// An empty assignedHouseIds list means "no restriction" across the app, so a user without any
+// house gets an id that matches nothing (and never somebody else's house).
+const NO_HOUSES = [-1];
 
-async function fetchProfile(
-  role: UserRole,
-  id: number
-): Promise<{ profile: { name?: string } | null; houseIds: number[] }> {
-  const res = await fetch(`/api/profile?role=${role}&id=${id}`, { cache: 'no-store' });
-  if (!res.ok) throw new Error(`Profile request failed (${res.status})`);
-  return res.json();
+// What /api/auth/login and /api/auth/me answer for a valid session
+interface SessionResponse {
+  role: UserRole;
+  ownerId?: number;
+  managerId?: number;
+  email: string;
+  name?: string;
 }
 
-// EXCLUSIVE REGISTERED ACCOUNTS FOR USER LOGIN
-const REGISTERED_ACCOUNTS = [
-  {
-    email: 'winston@gmail.com',
-    passwords: ['winston2026!'],
-    role: 'OWNER' as UserRole,
-    ownerId: 1,
-    name: 'Κωνσταντίνος Σκινδήλιας (Ιδιοκτήτης)'
-  },
-  {
-    email: 'alex@gmail.com',
-    passwords: ['Alex2026!'],
-    role: 'MANAGER' as UserRole,
-    managerId: 1,
-    name: 'Alex (Διαχειριστής)'
+function toUserSession(data: SessionResponse): UserSession {
+  const isManager = data.role === 'MANAGER';
+  const id = (isManager ? data.managerId : data.ownerId) as number;
+  return {
+    id: `${isManager ? 'mgr' : 'own'}_${id}`,
+    name: data.name || (isManager ? 'Διαχειριστής' : 'Ιδιοκτήτης'),
+    email: data.email,
+    role: data.role,
+    ...(isManager ? { managerId: id } : { ownerId: id })
+  };
+}
+
+/** Ids of the houses this user may see; never empty (empty would mean "all houses"). */
+async function fetchAssignedHouseIds(session: UserSession): Promise<number[]> {
+  try {
+    const id = session.role === 'MANAGER' ? session.managerId : session.ownerId;
+    if (!id) return NO_HOUSES;
+    const res = await fetch(`/api/profile?role=${session.role}&id=${id}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Profile request failed (${res.status})`);
+    const { houseIds } = (await res.json()) as { houseIds: number[] };
+    return houseIds.length > 0 ? [...houseIds].sort((a, b) => a - b) : NO_HOUSES;
+  } catch (err) {
+    console.error('Error loading assigned houses:', err);
+    return NO_HOUSES;
   }
-];
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserSession | null>(null);
@@ -69,7 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [initialized, setInitialized] = useState(false);
   const router = useRouter();
 
-  // Load saved session & theme on client mount
+  // Load saved theme and restore the session on client mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -84,32 +96,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // Remove the old persistent login. User authentication now lasts only for
-      // the current browser tab/session and cannot silently survive a new visit.
+      // Leftovers of the old client-side login
       localStorage.removeItem('vr_session');
-      const savedUser = sessionStorage.getItem(USER_SESSION_KEY);
-      if (savedUser) {
-        const parsed = JSON.parse(savedUser) as UserSession;
-        const isRegisteredUser = REGISTERED_ACCOUNTS.some(account =>
-          account.email.toLowerCase() === parsed?.email?.toLowerCase() &&
-          account.role === parsed?.role
-        );
-
-        if (parsed && parsed.role && isRegisteredUser) {
-          setUser(parsed);
-          loadAssignedHouses(parsed);
-        } else {
-          sessionStorage.removeItem(USER_SESSION_KEY);
-          document.cookie = `${USER_SESSION_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
-        }
-      } else {
-        document.cookie = `${USER_SESSION_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
-      }
+      sessionStorage.removeItem('vr_user_session');
+      document.cookie = 'vr_user_session=; path=/; max-age=0';
+      document.cookie = 'vr_session=; path=/; max-age=0';
     } catch (e) {
       console.error('AuthProvider initialization error:', e);
-    } finally {
-      setInitialized(true);
     }
+
+    // The session lives in an HttpOnly cookie signed by the server; ask the server who it is.
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/auth/me', { cache: 'no-store' });
+        if (res.ok) {
+          const session = toUserSession(await res.json());
+          const houseIds = await fetchAssignedHouseIds(session);
+          if (!cancelled) {
+            setAssignedHouseIds(houseIds);
+            setUser(session);
+          }
+        }
+      } catch (e) {
+        console.error('Error restoring session:', e);
+      } finally {
+        if (!cancelled) setInitialized(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const toggleTheme = () => {
@@ -125,20 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  async function loadAssignedHouses(session: UserSession) {
-    try {
-      const id = session.role === 'MANAGER' ? session.managerId : session.ownerId;
-      if (id) {
-        const { houseIds } = await fetchProfile(session.role, id);
-        setAssignedHouseIds(houseIds.length > 0 ? houseIds : [1]);
-      }
-    } catch (err) {
-      console.error('Error loading assigned houses:', err);
-      setAssignedHouseIds([1]);
-    }
-  }
-
-  // Layer 2: User Login (Strict Password Match)
+  // The server checks the password and answers with the signed session cookie
   async function login(emailInput: string, passwordInput: string): Promise<{ success: boolean; error?: string }> {
     const cleanEmail = emailInput.trim().toLowerCase();
     const cleanPassword = passwordInput.trim();
@@ -147,52 +151,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: 'Παρακαλώ συμπληρώστε email και κωδικό πρόσβασης' };
     }
 
-    const account = REGISTERED_ACCOUNTS.find(a => a.email.toLowerCase() === cleanEmail);
-    if (!account) {
-      return { success: false, error: 'Δεν βρέθηκε εγγεγραμμένος λογαριασμός με αυτό το email' };
-    }
-
-    const isValidPass = account.passwords.some(p => p === cleanPassword);
-    if (!isValidPass) {
-      return { success: false, error: 'Λανθασμένος κωδικός πρόσβασης' };
-    }
-
-    // The API middleware requires the session cookie, so set it before loading the profile.
-    if (typeof window !== 'undefined') {
-      document.cookie = `${USER_SESSION_COOKIE}=active; path=/; SameSite=Strict`;
-      document.cookie = "vr_session=; path=/; max-age=0; SameSite=Lax";
-    }
-
-    const profileId = account.role === 'MANAGER' ? (account.managerId || 1) : (account.ownerId || 1);
-    let profileName: string | undefined;
+    let response: Response;
     try {
-      const { profile } = await fetchProfile(account.role, profileId);
-      profileName = profile?.name;
-    } catch (err) {
-      console.error('Error loading profile:', err);
+      response = await fetch('/api/auth/login', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password: cleanPassword })
+      });
+    } catch {
+      return { success: false, error: 'Σφάλμα σύνδεσης. Παρακαλώ δοκιμάστε ξανά.' };
     }
 
-    const sessionUser: UserSession = account.role === 'MANAGER'
-      ? {
-          id: `mgr_${profileId}`,
-          name: profileName || account.name,
-          email: account.email,
-          role: 'MANAGER',
-          managerId: profileId
-        }
-      : {
-          id: `own_${profileId}`,
-          name: profileName || account.name,
-          email: account.email,
-          role: 'OWNER',
-          ownerId: profileId
-        };
-
-    setUser(sessionUser);
-    if (typeof window !== 'undefined') {
-      sessionStorage.setItem(USER_SESSION_KEY, JSON.stringify(sessionUser));
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      return { success: false, error: data?.error || 'Σφάλμα σύνδεσης. Παρακαλώ δοκιμάστε ξανά.' };
     }
-    await loadAssignedHouses(sessionUser);
+
+    const session = toUserSession(await response.json());
+    const houseIds = await fetchAssignedHouseIds(session);
+    setAssignedHouseIds(houseIds);
+    setUser(session);
     return { success: true };
   }
 
@@ -200,14 +179,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setSelectedHouseId('ALL');
     setAssignedHouseIds([]);
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('vr_session');
-      sessionStorage.removeItem(USER_SESSION_KEY);
-      document.cookie = `${USER_SESSION_COOKIE}=; path=/; max-age=0; SameSite=Strict`;
-      document.cookie = "vr_session=; path=/; max-age=0; SameSite=Lax";
-    }
-    router.replace('/login');
+    // Only the server can remove the HttpOnly cookie; go to the login page once it has
+    fetch('/api/auth/logout', { method: 'POST' })
+      .catch(err => console.error('Logout error:', err))
+      .finally(() => router.replace('/login'));
   }
+
+  const financeHouseId =
+    typeof selectedHouseId === 'number' && assignedHouseIds.includes(selectedHouseId)
+      ? selectedHouseId
+      : (assignedHouseIds.find(id => id > 0) ?? null);
 
   return (
     <AuthContext.Provider
@@ -219,6 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         selectedHouseId,
         setSelectedHouseId,
         assignedHouseIds,
+        financeHouseId,
         theme,
         toggleTheme,
         initialized,

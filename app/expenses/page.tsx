@@ -14,9 +14,15 @@ interface ExpCategory {
   expcategory: string;
 }
 
+interface House {
+  house_aid: number;
+  house_name: string;
+}
+
 interface Expense {
   expenses_aid: number;
   f_expcategory_aid: number | null;
+  f_house_aid: number | null;
   dateis: string | null;
   expense: number;
   comments: string | null;
@@ -27,6 +33,7 @@ type FormState = {
   isOpen: boolean;
   isEditing: boolean;
   expenses_aid?: number;
+  f_house_aid: string;
   f_expcategory_aid: string;
   dateis: string;
   expense: string;
@@ -55,11 +62,12 @@ const MONTH_NAMES = [
 ];
 
 export default function ExpensesPage() {
-  const { theme } = useAuth();
+  const { theme, selectedHouseId } = useAuth();
   const isDark = theme === 'dark';
 
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<ExpCategory[]>([]);
+  const [houses, setHouses] = useState<House[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -88,6 +96,7 @@ export default function ExpensesPage() {
       const json = await res.json();
       setExpenses(json.expenses || []);
       setCategories(json.categories || []);
+      setHouses(json.houses || []);
     } catch (err) {
       console.error('Fetch error:', err);
     } finally {
@@ -103,13 +112,14 @@ export default function ExpensesPage() {
 
   const filtered = useMemo(() => {
     return expenses.filter(e => {
+      if (selectedHouseId !== 'ALL' && e.f_house_aid !== selectedHouseId) return false;
       if (getYear(e.dateis) !== selectedYear) return false;
       if (selectedMonth !== 'ALL' && getMonth(e.dateis) !== selectedMonth) return false;
       if (selectedCategory !== 'ALL' && String(e.f_expcategory_aid) !== selectedCategory) return false;
       if (searchText && !e.comments?.toLowerCase().includes(searchText.toLowerCase())) return false;
       return true;
     }).sort((a, b) => (b.dateis || '').localeCompare(a.dateis || ''));
-  }, [expenses, selectedYear, selectedMonth, selectedCategory, searchText]);
+  }, [expenses, selectedHouseId, selectedYear, selectedMonth, selectedCategory, searchText]);
 
   const totalFiltered = filtered.reduce((s, e) => s + Number(e.expense || 0), 0);
 
@@ -125,8 +135,11 @@ export default function ExpensesPage() {
   // ── CRUD handlers ─────────────────────────────────────────
   function openCreate() {
     const today = new Date().toISOString().split('T')[0];
+    // The house chosen at the top, or the only house you have
+    const defaultHouse = selectedHouseId !== 'ALL' ? selectedHouseId : (houses.length === 1 ? houses[0].house_aid : '');
     setForm({
       isOpen: true, isEditing: false,
+      f_house_aid: String(defaultHouse),
       f_expcategory_aid: '', dateis: today, expense: '', comments: ''
     });
   }
@@ -135,6 +148,7 @@ export default function ExpensesPage() {
     setForm({
       isOpen: true, isEditing: true,
       expenses_aid: exp.expenses_aid,
+      f_house_aid: exp.f_house_aid ? String(exp.f_house_aid) : '',
       f_expcategory_aid: exp.f_expcategory_aid ? String(exp.f_expcategory_aid) : '',
       dateis: exp.dateis ? exp.dateis.split('T')[0] : '',
       expense: String(exp.expense),
@@ -148,11 +162,16 @@ export default function ExpensesPage() {
       alert('Παρακαλώ συμπληρώστε ημερομηνία και ποσό');
       return;
     }
+    if (!form.f_house_aid) {
+      alert('Παρακαλώ επιλέξτε σπίτι');
+      return;
+    }
     setActionLoading(true);
     try {
       const endpoint = form.isEditing ? '/api/expenses/update' : '/api/expenses/create';
       const payload = {
         expenses_aid: form.expenses_aid,
+        f_house_aid: Number(form.f_house_aid),
         f_expcategory_aid: form.f_expcategory_aid || null,
         dateis: form.dateis,
         expense: Number(form.expense),
@@ -409,6 +428,13 @@ export default function ExpensesPage() {
                     <Calendar className="w-3 h-3" />
                     {formatDate(exp.dateis)}
                   </span>
+                  {houses.length > 1 && (
+                    <span className={`px-2.5 py-0.5 rounded-lg text-xs font-bold border ${
+                      isDark ? 'bg-sky-500/10 border-sky-500/20 text-sky-300' : 'bg-sky-50 border-sky-200 text-sky-700'
+                    }`}>
+                      {houses.find(h => h.house_aid === exp.f_house_aid)?.house_name?.trim() || '-'}
+                    </span>
+                  )}
                 </div>
 
                 {/* Right: Amount + Actions */}
@@ -480,6 +506,22 @@ export default function ExpensesPage() {
             </div>
 
             <div className="space-y-4">
+              {/* House */}
+              <div>
+                <label className={labelCls}>Σπίτι *</label>
+                <select
+                  value={form.f_house_aid}
+                  onChange={e => setForm({ ...form, f_house_aid: e.target.value })}
+                  className={inputCls}
+                  required
+                >
+                  <option value="">— Επιλέξτε σπίτι —</option>
+                  {houses.map(h => (
+                    <option key={h.house_aid} value={String(h.house_aid)}>{h.house_name?.trim()}</option>
+                  ))}
+                </select>
+              </div>
+
               {/* Category + New Category button */}
               <div>
                 <label className={labelCls}>Κατηγορία</label>

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { query, insertRow, updateRows, CUSTOMER_WITH_NATIONALITY, errorMessage } from '@/lib/db';
+import { query, insertRow, updateRows, withTransaction, CUSTOMER_WITH_NATIONALITY, errorMessage } from '@/lib/db';
+import { allowedHouseIds, customerInScope, customerInScopeSql, forbidden, requireSession } from '@/lib/access';
+import { MANAGER_ONLY_WRITE_TABLES } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -7,17 +9,31 @@ export const dynamic = 'force-dynamic';
 // filter columns are ever interpolated into SQL; all values are bound parameters.
 // `order` is a ready-made, trusted ORDER BY expression (text columns use ICU collation to match
 // the case/space-insensitive ordering the previous Supabase database produced).
-const TABLES: Record<string, { pk: string; columns: string[]; order: string; filters: string[] }> = {
+// `scope` limits what a user gets back to their own houses ($1 = the allowed house ids);
+// `ownerScope` replaces it for owners, who additionally only see the people tied to those houses.
+const TABLES: Record<string, { pk: string; columns: string[]; order: string; filters: string[]; scope?: string; ownerScope?: string }> = {
   customers: { pk: 'custom_id', columns: ['name', 'email', 'phone', 'f_nationallity_aid'], order: 't.name collate "und-x-icu", t.custom_id', filters: ['custom_id'] },
   platforms: { pk: 'platform_id', columns: ['name', 'commission', 'plat_commission', 'tax_able', 'payment_way'], order: 't.name collate "und-x-icu", t.platform_id', filters: ['platform_id'] },
   nationality: { pk: 'nationality_aid', columns: ['nationality', 'symbol'], order: 't.nationality collate "und-x-icu", t.nationality_aid', filters: ['nationality_aid'] },
-  houses: { pk: 'house_aid', columns: ['house_name', 'f_city_aid'], order: 't.house_aid', filters: ['house_aid'] },
-  owners: { pk: 'owner_aid', columns: ['name', 'email', 'phone', 'f_nationality_aid', 'is_company'], order: 't.name collate "und-x-icu", t.owner_aid', filters: ['owner_aid'] },
+  houses: { pk: 'house_aid', columns: ['house_name', 'f_city_aid'], order: 't.house_aid', filters: ['house_aid'], scope: 't.house_aid = any($1::bigint[])' },
+  owners: {
+    pk: 'owner_aid', columns: ['name', 'email', 'phone', 'f_nationality_aid', 'is_company'], order: 't.name collate "und-x-icu", t.owner_aid', filters: ['owner_aid'],
+    ownerScope: 't.owner_aid in (select f_owner_aid from public.house_owners where f_house_aid = any($1::bigint[]))',
+  },
+  managers: {
+    pk: 'manager_aid', columns: ['name', 'email', 'phone', 'f_nationality_aid'], order: 't.name collate "und-x-icu", t.manager_aid', filters: ['manager_aid'],
+    ownerScope: 't.manager_aid in (select f_manager_aid from public.manager_to_house where f_house_aid = any($1::bigint[]))',
+  },
+  // Read-only here: links are written together, in one transaction, by /api/master/house-relations
+  house_owners: { pk: 'house_owners_id', columns: [], order: 't.f_house_aid, t.house_owners_id', filters: [], scope: 't.f_house_aid = any($1::bigint[])' },
+  manager_to_house: { pk: 'manager_to_house_aid', columns: [], order: 't.f_house_aid, t.manager_to_house_aid', filters: [], scope: 't.f_house_aid = any($1::bigint[])' },
+  owner_group: { pk: 'owner_group_aid', columns: [], order: 't.group_aid, t.owner_group_aid', filters: [], scope: 'false' },
   house_to_periods: {
     pk: 'house_to_periods_ais',
     columns: ['f_house_aid', 'start_month', 'start_day', 'end_month', 'end_day', 'efective_startyear', 'efective_endyear'],
     order: 't.efective_startyear, t.house_to_periods_ais',
     filters: ['house_to_periods_ais', 'f_house_aid'],
+    scope: 't.f_house_aid = any($1::bigint[])',
   },
 };
 
@@ -31,13 +47,25 @@ function pick(data: Record<string, unknown> | undefined, allowed: string[]) {
   return out;
 }
 
-export async function GET(_req: Request, { params }: Ctx) {
+export async function GET(request: Request, { params }: Ctx) {
   const cfg = TABLES[params.table];
   if (!cfg) return NextResponse.json({ error: 'Unknown table' }, { status: 404 });
+  const session = await requireSession(request);
+  if (session instanceof NextResponse) return session;
   try {
+    const houseIds = await allowedHouseIds(session);
     const rows = params.table === 'customers'
-      ? await query(`select ${CUSTOMER_WITH_NATIONALITY} as row from public.customers c order by c.name collate "und-x-icu" asc, c.custom_id`)
-      : await query(`select to_jsonb(t) as row from public."${params.table}" t order by ${cfg.order}`);
+      ? await query(
+          `select ${CUSTOMER_WITH_NATIONALITY} as row from public.customers c
+            where ${customerInScopeSql('c', '$1')} order by c.name collate "und-x-icu" asc, c.custom_id`,
+          [houseIds]
+        )
+      : await (() => {
+          const scope = session.role === 'OWNER' && cfg.ownerScope ? cfg.ownerScope : cfg.scope;
+          return scope
+            ? query(`select to_jsonb(t) as row from public."${params.table}" t where ${scope} order by ${cfg.order}`, scope === 'false' ? [] : [houseIds])
+            : query(`select to_jsonb(t) as row from public."${params.table}" t order by ${cfg.order}`);
+        })();
     return NextResponse.json({ data: rows.map(r => r.row) });
   } catch (err) {
     return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
@@ -47,9 +75,33 @@ export async function GET(_req: Request, { params }: Ctx) {
 export async function POST(request: Request, { params }: Ctx) {
   const cfg = TABLES[params.table];
   if (!cfg) return NextResponse.json({ error: 'Unknown table' }, { status: 404 });
+  if (cfg.columns.length === 0) return NextResponse.json({ error: 'Table is read-only' }, { status: 405 });
+  const session = await requireSession(request);
+  if (session instanceof NextResponse) return session;
+  if (MANAGER_ONLY_WRITE_TABLES.includes(params.table) && session.role !== 'MANAGER') return forbidden();
   try {
     const body = await request.json();
-    const row = await insertRow(params.table, pick(body?.data, cfg.columns));
+    const data = pick(body?.data, cfg.columns);
+
+    // A period can only be added to one of your houses
+    if (params.table === 'house_to_periods' && !(await allowedHouseIds(session)).includes(Number(data.f_house_aid))) {
+      return forbidden();
+    }
+
+    // A manager who creates a house supervises it (otherwise they could not even see it)
+    if (params.table === 'houses') {
+      const row = await withTransaction(async run => {
+        const [created] = await run(
+          'insert into public.houses (house_name, f_city_aid) values ($1, $2) returning to_jsonb(houses.*) as row',
+          [data.house_name ?? null, data.f_city_aid ?? null]
+        );
+        await run('insert into public.manager_to_house (f_manager_aid, f_house_aid) values ($1, $2)', [session.managerId, created.row.house_aid]);
+        return created.row;
+      });
+      return NextResponse.json({ data: row });
+    }
+
+    const row = await insertRow(params.table, data);
     return NextResponse.json({ data: row });
   } catch (err) {
     return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
@@ -60,6 +112,9 @@ export async function POST(request: Request, { params }: Ctx) {
 export async function PATCH(request: Request, { params }: Ctx) {
   const cfg = TABLES[params.table];
   if (!cfg) return NextResponse.json({ error: 'Unknown table' }, { status: 404 });
+  const session = await requireSession(request);
+  if (session instanceof NextResponse) return session;
+  if (MANAGER_ONLY_WRITE_TABLES.includes(params.table) && session.role !== 'MANAGER') return forbidden();
   try {
     const body = await request.json();
     const where = pick(body?.where, cfg.filters);
@@ -67,6 +122,21 @@ export async function PATCH(request: Request, { params }: Ctx) {
     if (Object.keys(where).length === 0 || Object.keys(data).length === 0) {
       return NextResponse.json({ error: 'Missing where or data' }, { status: 400 });
     }
+
+    // Houses, their periods and customers can only be changed within your own scope
+    const houseIds = await allowedHouseIds(session);
+    if (params.table === 'houses' && !houseIds.includes(Number(where.house_aid))) return forbidden();
+    if (params.table === 'customers' && !(await customerInScope(Number(where.custom_id), houseIds))) return forbidden();
+    if (params.table === 'house_to_periods') {
+      let periodHouse = where.f_house_aid !== undefined ? Number(where.f_house_aid) : NaN;
+      if (where.f_house_aid === undefined) {
+        const found = await query<{ f_house_aid: string }>('select f_house_aid from public.house_to_periods where house_to_periods_ais = $1', [where.house_to_periods_ais]);
+        periodHouse = found.length ? Number(found[0].f_house_aid) : NaN;
+      }
+      if (!houseIds.includes(periodHouse)) return forbidden();
+      if (data.f_house_aid !== undefined && !houseIds.includes(Number(data.f_house_aid))) return forbidden();
+    }
+
     const rows = await updateRows(params.table, where, data);
     return NextResponse.json({ data: rows });
   } catch (err) {

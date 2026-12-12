@@ -48,6 +48,34 @@ export interface Owner {
   phone?: string;
 }
 
+export interface Manager {
+  manager_aid: number;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+}
+
+export interface UserAccount {
+  account_aid: number;
+  email: string;
+  role: 'OWNER' | 'MANAGER';
+  f_owner_aid: number | null;
+  f_manager_aid: number | null;
+}
+
+export interface HouseOwner {
+  house_owners_id: number;
+  f_owner_aid: number;
+  f_house_aid: number;
+  house_part: number | string; // percentage; numeric columns arrive as strings
+}
+
+export interface ManagerToHouse {
+  manager_to_house_aid: number;
+  f_manager_aid: number;
+  f_house_aid: number;
+}
+
 export interface Reservation {
   reser_id: number;
   f_house_aid?: number;

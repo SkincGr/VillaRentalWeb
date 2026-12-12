@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import { insertRow, errorMessage } from '@/lib/db';
+import { allowedHouseIds, customerInScope, forbidden, requireSession } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const session = await requireSession(request);
+  if (session instanceof NextResponse) return session;
   try {
     const body = await request.json();
     const {
@@ -29,6 +32,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Start and end dates are required' }, { status: 400 });
     }
 
+    // Only into one of your own houses, and only for a customer you may see
+    const houseIds = await allowedHouseIds(session);
+    const houseId = Number(f_house_aid);
+    if (!Number.isInteger(houseId)) {
+      return NextResponse.json({ error: 'House is required' }, { status: 400 });
+    }
+    if (!houseIds.includes(houseId) || !(await customerInScope(Number(f_custom_id), houseIds))) {
+      return forbidden();
+    }
+
     const reservation = await insertRow('reservations', {
       fee: Number(fee || 0),
       num_of_visitors: Number(num_of_visitors || 1),
@@ -36,7 +49,7 @@ export async function POST(request: Request) {
       start_date: new Date(start_date).toISOString(),
       end_date: new Date(end_date).toISOString(),
       f_platform_id: Number(f_platform_id || 1),
-      f_house_aid: Number(f_house_aid || 1),
+      f_house_aid: houseId,
       f_custom_id: Number(f_custom_id),
       notes: notes || null,
       comments: comments || null,
