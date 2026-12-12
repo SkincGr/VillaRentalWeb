@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, Fragment } from 'react';
-import { Zap, Calculator, RotateCcw } from 'lucide-react';
+import { Zap, Calculator, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { ElectricityInput, BillGroup, computeBill } from '@/lib/electricity';
 import { useAuth } from '@/context/AuthContext';
 
@@ -21,6 +21,10 @@ const DEFAULTS: ElectricityInput = {
 
 type FieldKey = keyof ElectricityInput;
 type Typed = Partial<Record<FieldKey, string>>;
+interface Profile {
+  name: string;
+  settings: { first: Typed; second: Typed };
+}
 
 // Left empty, they are estimated from the period; set 2 does not copy them from set 1
 const AUTO_FIELDS: FieldKey[] = ['kwh4m', 'kwhNight4m'];
@@ -126,12 +130,21 @@ export default function ElectricityPage() {
   const [second, setSecond] = useState<Typed>({ kwh: '2000' });
   const [computed, setComputed] = useState<{ inputs: ElectricityInput[]; signature: string } | null>(null);
   const [restored, setRestored] = useState(false);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [selected, setSelected] = useState('');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
 
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
       if (saved?.first) setFirst(saved.first);
       if (saved?.second) setSecond(saved.second);
+      if (saved?.selected) {
+        setSelected(saved.selected);
+        setName(saved.selected);
+      }
     } catch { /* storage unavailable */ }
     setRestored(true);
   }, []);
@@ -139,15 +152,92 @@ export default function ElectricityPage() {
   useEffect(() => {
     if (!restored) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ first, second }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ first, second, selected }));
     } catch { /* storage unavailable */ }
-  }, [first, second, restored]);
+  }, [first, second, selected, restored]);
+
+  async function loadProfiles() {
+    try {
+      const res = await fetch(`/api/electricity/profiles?t=${Date.now()}`, { cache: 'no-store' });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      setProfiles(json.profiles || []);
+    } catch (err) {
+      console.error('Profiles fetch error:', err);
+      setMessage({ error: true, text: 'Δεν φορτώθηκαν οι αποθηκευμένοι λογαριασμοί.' });
+    }
+  }
+
+  useEffect(() => {
+    loadProfiles();
+  }, []);
 
   // Set 2 starts from set 1 and replaces only what was typed in its own column
   const firstInput = applyTyped(DEFAULTS, first);
   const secondInput = applyTyped({ ...firstInput, kwh4m: 0, kwhNight4m: 0 }, second);
   const signature = JSON.stringify([firstInput, secondInput]);
   const bills = computed?.inputs.map(computeBill);
+
+  const chooseProfile = (profileName: string) => {
+    setSelected(profileName);
+    setName(profileName);
+    setMessage(null);
+    const profile = profiles.find(p => p.name === profileName);
+    if (!profile) return;
+    const nextFirst = profile.settings.first || {};
+    const nextSecond = profile.settings.second || {};
+    setFirst(nextFirst);
+    setSecond(nextSecond);
+    const a = applyTyped(DEFAULTS, nextFirst);
+    const b = applyTyped({ ...a, kwh4m: 0, kwhNight4m: 0 }, nextSecond);
+    setComputed({ inputs: [a, b], signature: JSON.stringify([a, b]) });
+  };
+
+  async function sendProfile(method: 'POST' | 'DELETE', body: object, done: string, nextSelected: string) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch('/api/electricity/profiles', {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      await loadProfiles();
+      setSelected(nextSelected);
+      setName(nextSelected);
+      setMessage({ error: false, text: done });
+    } catch (err) {
+      console.error('Profile save error:', err);
+      setMessage({ error: true, text: 'Η ενέργεια απέτυχε. Δοκίμασε ξανά.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const saveProfile = () => {
+    const profileName = name.trim();
+    if (!profileName) {
+      setMessage({ error: true, text: 'Γράψε πρώτα ένα όνομα.' });
+      return;
+    }
+    if (profileName !== selected && profiles.some(p => p.name === profileName)
+      && !window.confirm(`Υπάρχει ήδη το «${profileName}». Να αντικατασταθεί;`)) return;
+
+    // Store the pre-filled values too, so a saved bill does not change if the defaults change
+    const filled: Typed = {};
+    (Object.keys(DEFAULTS) as FieldKey[]).forEach(key => {
+      if (first[key] !== undefined) filled[key] = first[key];
+      else if (DEFAULTS[key] !== 0) filled[key] = String(DEFAULTS[key]);
+    });
+    sendProfile('POST', { name: profileName, settings: { first: filled, second } }, 'Αποθηκεύτηκε.', profileName);
+  };
+
+  const deleteProfile = () => {
+    if (!selected || !window.confirm(`Να διαγραφεί το «${selected}»;`)) return;
+    sendProfile('DELETE', { name: selected }, 'Διαγράφηκε.', '');
+  };
 
   const compute = (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,16 +252,53 @@ export default function ElectricityPage() {
   const inputClass = `w-full min-w-0 px-2 py-1 rounded-lg border text-sm font-bold text-right focus:outline-none focus:border-sky-500 ${
     isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
   }`;
+  const barField = `px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-bold focus:outline-none focus:border-sky-500 ${
+    isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+  }`;
   const cell = 'px-2 py-1.5 text-right whitespace-nowrap';
   const setStart = `${cell} border-l ${line}`;
 
   return (
     <div className="h-full flex flex-col max-w-7xl mx-auto w-full overflow-hidden space-y-4">
-      <div className={`p-3 sm:p-4 rounded-2xl border-2 shadow-md shrink-0 ${panel}`}>
-        <h1 className="text-lg sm:text-2xl font-bold flex items-center gap-2">
-          <Zap className="w-6 h-6 text-amber-400" />
-          <span>Ηλεκτρικό Ρεύμα</span>
-        </h1>
+      <div className={`p-3 sm:p-4 rounded-2xl border-2 shadow-md shrink-0 space-y-2 ${panel}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-lg sm:text-2xl font-bold flex items-center gap-2">
+            <Zap className="w-6 h-6 text-amber-400" />
+            <span>Ηλεκτρικό Ρεύμα</span>
+          </h1>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <select
+              aria-label="Αποθηκευμένοι λογαριασμοί"
+              value={selected}
+              onChange={(e) => chooseProfile(e.target.value)}
+              className={`${barField} cursor-pointer`}
+            >
+              <option value="">— Επιλογή λογαριασμού —</option>
+              {profiles.map(p => (
+                <option key={p.name} value={p.name}>{p.name}</option>
+              ))}
+            </select>
+            <input
+              aria-label="Όνομα λογαριασμού"
+              value={name}
+              maxLength={60}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Όνομα"
+              className={`${barField} w-40`}
+            />
+            <button type="button" onClick={saveProfile} disabled={busy} className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:opacity-50 text-white font-bold cursor-pointer">
+              <Save className="w-3.5 h-3.5" /> Αποθήκευση
+            </button>
+            {selected && (
+              <button type="button" onClick={deleteProfile} disabled={busy} className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-500/40 text-rose-500 hover:bg-rose-500/10 disabled:opacity-50 font-bold cursor-pointer">
+                <Trash2 className="w-3.5 h-3.5" /> Διαγραφή
+              </button>
+            )}
+          </div>
+        </div>
+        {message && (
+          <p role="status" className={`text-xs font-semibold text-right ${message.error ? 'text-rose-500' : 'text-emerald-500'}`}>{message.text}</p>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto pb-20 min-h-0">
@@ -223,7 +350,7 @@ export default function ElectricityPage() {
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => { setFirst({}); setSecond({ kwh: '2000' }); setComputed(null); }}
+                onClick={() => { setFirst({}); setSecond({ kwh: '2000' }); setComputed(null); setSelected(''); setName(''); setMessage(null); }}
                 className="flex items-center gap-1 text-xs font-bold text-sky-500 hover:underline cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Επαναφορά
