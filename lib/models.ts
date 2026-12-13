@@ -61,6 +61,7 @@ export interface UserAccount {
   role: 'OWNER' | 'MANAGER';
   f_owner_aid: number | null;
   f_manager_aid: number | null;
+  is_admin?: boolean;
 }
 
 export interface HouseOwner {
@@ -181,6 +182,64 @@ export function calculateProgressiveTax(
     }
   }
   return totalTax;
+}
+
+
+/** One owner of a house as the API sends it: share in %, owner name. */
+export interface HouseOwnerRow {
+  f_house_aid: number;
+  f_owner_aid: number;
+  house_part: number | string;
+  owner_name?: string | null;
+}
+
+export interface OwnerTax {
+  ownerId: number | null; // null: the house has no owner registered
+  name: string;
+  /** The owner's part of the taxable amount, in % (100 for a single owner) */
+  part: number;
+  taxableFee: number;
+  tax: number;
+}
+
+/**
+ * Income tax when a house has several owners: each owner is taxed separately on their own
+ * part of the taxable fee (fee x share), with the progressive scale, and the house pays the
+ * sum. An owner of several houses is taxed once on the sum of their parts.
+ * `parts` are the taxable amounts per house. A house without owners is taxed as one owner.
+ */
+export function calculateOwnersTax(
+  parts: Array<{ houseId: number | null | undefined; amount: number }>,
+  houseOwners: HouseOwnerRow[],
+  items: TaxKlimakaItem[],
+  taxKlimakaList: TaxKlimaka[],
+  year?: number
+): { owners: OwnerTax[]; total: number } {
+  const byOwner = new Map<number | null, { name: string; taxableFee: number; amount: number }>();
+  let totalAmount = 0;
+
+  for (const { houseId, amount } of parts) {
+    if (!(amount > 0)) continue;
+    totalAmount += amount;
+    const shares = (houseOwners || []).filter(ho => Number(ho.f_house_aid) === Number(houseId));
+    const list = shares.length > 0
+      ? shares.map(ho => ({ id: Number(ho.f_owner_aid) as number | null, name: ho.owner_name?.trim() || `Ιδιοκτήτης ${ho.f_owner_aid}`, part: Number(ho.house_part) }))
+      : [{ id: null as number | null, name: 'Χωρίς ιδιοκτήτη', part: 100 }];
+    for (const o of list) {
+      const entry = byOwner.get(o.id) ?? { name: o.name, taxableFee: 0, amount: 0 };
+      entry.taxableFee += amount * o.part / 100;
+      byOwner.set(o.id, entry);
+    }
+  }
+
+  const owners: OwnerTax[] = Array.from(byOwner, ([ownerId, e]) => ({
+    ownerId,
+    name: e.name,
+    part: totalAmount > 0 ? Math.round((e.taxableFee / totalAmount) * 10000) / 100 : 100,
+    taxableFee: e.taxableFee,
+    tax: calculateProgressiveTax(e.taxableFee, items, taxKlimakaList, year)
+  }));
+  return { owners, total: owners.reduce((sum, o) => sum + o.tax, 0) };
 }
 
 

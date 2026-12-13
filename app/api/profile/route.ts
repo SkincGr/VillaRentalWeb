@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { query, errorMessage } from '@/lib/db';
 import { readSession } from '@/lib/session';
+import { allowedHouseIds } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +36,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       profile: profileRows[0]?.row ?? null,
-      houseIds: houseRows.map((r: any) => Number(r.f_house_aid)),
+      // the admin sees every house, everybody else the houses linked to them
+      houseIds: session.role === 'MANAGER' ? await allowedHouseIds(session) : houseRows.map((r: any) => Number(r.f_house_aid)),
     });
   } catch (err) {
     return NextResponse.json({ error: errorMessage(err) }, { status: 500 });

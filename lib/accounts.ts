@@ -32,6 +32,10 @@ export function ensureAccountsTable() {
     create unique index if not exists user_accounts_email_key on public.user_accounts (lower(email));
     create unique index if not exists user_accounts_owner_key on public.user_accounts (f_owner_aid) where f_owner_aid is not null;
     create unique index if not exists user_accounts_manager_key on public.user_accounts (f_manager_aid) where f_manager_aid is not null;
+    -- The system admin: a manager account that sees and does everything
+    alter table public.user_accounts add column if not exists is_admin boolean not null default false;
+    -- A hidden account (and its manager) is invisible to everybody except its own user
+    alter table public.user_accounts add column if not exists is_hidden boolean not null default false;
   `).catch(err => {
     tableReady = null;
     throw err;

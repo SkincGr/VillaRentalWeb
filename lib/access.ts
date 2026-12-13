@@ -4,6 +4,7 @@
 //   manager -> houses linked in manager_to_house
 import { NextResponse } from 'next/server';
 import { query } from './db';
+import { ensureAccountsTable } from './accounts';
 import { readSession, SessionPayload } from './session';
 
 /** The session of the request, or the 401 response to send back. */
@@ -14,7 +15,35 @@ export async function requireSession(request: Request): Promise<SessionPayload |
 
 export const forbidden = () => NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
+/**
+ * The system admin is a manager whose account is flagged is_admin. It is read from the database
+ * on every call (never from the cookie), so taking the flag away works at once.
+ */
+export async function isAdmin(session: SessionPayload): Promise<boolean> {
+  if (session.role !== 'MANAGER') return false;
+  await ensureAccountsTable();
+  const rows = await query<{ is_admin: boolean }>(
+    'select is_admin from public.user_accounts where f_manager_aid = $1 and lower(email) = $2',
+    [session.managerId, session.email]
+  );
+  return rows[0]?.is_admin === true;
+}
+
+/** Managers whose account is hidden from this session (everybody's but their own). */
+export async function hiddenManagerIds(session: SessionPayload): Promise<number[]> {
+  await ensureAccountsTable();
+  const rows = await query<{ id: string }>(
+    'select f_manager_aid as id from public.user_accounts where is_hidden and f_manager_aid is not null and f_manager_aid is distinct from $1',
+    [session.role === 'MANAGER' ? session.managerId : null]
+  );
+  return rows.map(r => Number(r.id));
+}
+
 export async function allowedHouseIds(session: SessionPayload): Promise<number[]> {
+  // The admin sees every house
+  if (await isAdmin(session)) {
+    return (await query<{ id: string }>('select house_aid as id from public.houses')).map(r => Number(r.id));
+  }
   const rows = session.role === 'MANAGER'
     ? await query<{ id: string }>('select f_house_aid as id from public.manager_to_house where f_manager_aid = $1', [session.managerId])
     : await query<{ id: string }>('select f_house_aid as id from public.house_owners where f_owner_aid = $1', [session.ownerId]);

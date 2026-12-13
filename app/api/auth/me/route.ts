@@ -15,8 +15,8 @@ export async function GET(request: Request) {
     }
 
     await ensureAccountsTable();
-    const rows = await query<{ person_name: string | null }>(
-      `select coalesce(o.name, m.name) as person_name
+    const rows = await query<{ person_name: string | null; is_admin: boolean }>(
+      `select coalesce(o.name, m.name) as person_name, a.is_admin
          from public.user_accounts a
          left join public.owners o on o.owner_aid = a.f_owner_aid
          left join public.managers m on m.manager_aid = a.f_manager_aid
@@ -33,6 +33,7 @@ export async function GET(request: Request) {
       role: session.role,
       ownerId: session.ownerId,
       managerId: session.managerId,
+      admin: rows[0].is_admin === true,
       email: session.email,
       name: rows[0].person_name?.trim() || undefined,
     });

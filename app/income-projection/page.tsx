@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useMemo } from 'react';
 import { Calculator, Wallet, X, Save } from 'lucide-react';
-import { Reservation, House, TaxKlimaka, TaxKlimakaItem, Platform, calculateProgressiveTax } from '@/lib/models';
+import { Reservation, House, TaxKlimaka, TaxKlimakaItem, Platform, calculateOwnersTax, HouseOwnerRow } from '@/lib/models';
 import { useAuth } from '@/context/AuthContext';
 
 const REVENUE_FROM = 10000;
@@ -58,6 +58,7 @@ export default function IncomeProjectionPage() {
   const [houses, setHouses] = useState<House[]>([]);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
+  const [houseOwners, setHouseOwners] = useState<HouseOwnerRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [activeTab, setActiveTab] = useState<'revenue' | 'weeks'>('revenue');
@@ -83,6 +84,7 @@ export default function IncomeProjectionPage() {
         setHouses(json.houses || []);
         setTaxItems(json.taxKlimakaItems || []);
         setTaxKlimaka(json.taxKlimaka || []);
+        setHouseOwners(json.houseOwners || []);
       } catch (err) {
         console.error('Fetch error:', err);
         setError(true);
@@ -161,7 +163,8 @@ export default function IncomeProjectionPage() {
 
     const buildRow = (revenue: number, days: number) => {
       const commissions = revenue * history.commissionRate;
-      const tax = calculateProgressiveTax(revenue, taxItems, taxKlimaka, currentYear);
+      // each owner of the house is taxed on their own part of the revenue
+      const tax = calculateOwnersTax([{ houseId: financeHouseId, amount: revenue }], houseOwners, taxItems, taxKlimaka, currentYear).total;
       const envFee = days * ENV_FEE_PER_DAY;
       const income = revenue - commissions - tax - envFee;
       const expenses = (days / 7) * weeklyCost;
@@ -190,7 +193,7 @@ export default function IncomeProjectionPage() {
     }
 
     return { revenueRows, weekRows };
-  }, [history, dailyRate, weeklyCost, taxItems, taxKlimaka, currentYear]);
+  }, [history, dailyRate, weeklyCost, taxItems, taxKlimaka, houseOwners, financeHouseId, currentYear]);
 
   function openCosts() {
     const forms: Record<number, CostForm> = {};

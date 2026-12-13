@@ -34,8 +34,10 @@ import {
   Briefcase,
   Link2,
   Trash2,
-  KeyRound
+  KeyRound,
+  FileSpreadsheet
 } from 'lucide-react';
+import ReservationImport from '@/components/ReservationImport';
 
 const MONTH_OPTIONS = [
   { val: 1, name: '01 - Ιανουάριος (January)' },
@@ -52,11 +54,36 @@ const MONTH_OPTIONS = [
   { val: 12, name: '12 - Δεκέμβριος (December)' },
 ];
 
+/** Chips «name · share%»; a share total other than 100% on a house is flagged in the relations tab. */
+function OwnerShares({
+  shares,
+  formatPart,
+  emptyText
+}: {
+  shares: { label: string; part: number }[];
+  formatPart: (part: number) => string;
+  emptyText: string;
+}) {
+  if (shares.length === 0) {
+    return <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 font-bold text-xs">{emptyText}</span>;
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {shares.map((s, i) => (
+        <span key={i} className="px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 font-semibold text-xs">
+          {s.label} · {formatPart(s.part)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function AccountBadge({ account }: { account?: UserAccount }) {
   return account ? (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-semibold">
       <KeyRound className="w-3.5 h-3.5" />
       {account.email}
+      {account.is_admin && <span className="px-1.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">ADMIN</span>}
     </span>
   ) : (
     <span className="text-slate-500">Χωρίς λογαριασμό</span>
@@ -65,14 +92,16 @@ function AccountBadge({ account }: { account?: UserAccount }) {
 
 /** Login account section of the owner / manager forms. */
 function AccountFields({
-  isDark, existing, form, onChange, onDelete, busy
+  isDark, existing, form, onChange, onDelete, busy, canSetAdmin = false
 }: {
   isDark: boolean;
   existing?: UserAccount;
-  form: { email: string; password: string };
-  onChange: (next: { email: string; password: string }) => void;
+  form: { email: string; password: string; admin: boolean };
+  onChange: (next: { email: string; password: string; admin: boolean }) => void;
   onDelete: () => void;
   busy: boolean;
+  /** Only the system admin can make somebody else an admin (managers' accounts only) */
+  canSetAdmin?: boolean;
 }) {
   const inputClass = `w-full p-2.5 rounded-xl border font-normal ${
     isDark ? 'bg-slate-950 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
@@ -112,6 +141,20 @@ function AccountFields({
           className={inputClass}
         />
       </div>
+      {canSetAdmin && (
+        <label className="flex items-start gap-2 p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={form.admin}
+            onChange={(e) => onChange({ ...form, admin: e.target.checked })}
+            className="mt-0.5 accent-amber-500"
+          />
+          <span>
+            <span className="font-bold text-amber-300">Admin συστήματος</span>
+            <span className="block text-[11px] text-slate-400">Βλέπει και κάνει τα πάντα, σε όλα τα σπίτια.</span>
+          </span>
+        </label>
+      )}
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] text-slate-500">
           Τα σπίτια που βλέπει ορίζονται από το tab «Σχέσεις Σπιτιών».
@@ -132,13 +175,17 @@ function AccountFields({
   );
 }
 
+const READ_ONLY_HINT = 'Τα γενικά δεδομένα τα αλλάζει μόνο ο διαχειριστής';
+
 export default function MasterDataPage() {
-  const { theme, role } = useAuth();
+  const { theme, role, managerId, isAdmin } = useAuth();
   const isDark = theme === 'dark';
   // Login accounts are handed out by managers only
   const canManageAccounts = role === 'MANAGER';
+  // The general data are changed by the manager only; everybody else just looks at them
+  const canEdit = role === 'MANAGER';
 
-  const [activeTab, setActiveTab] = useState<'customers' | 'platforms' | 'nationalities' | 'houses' | 'owners' | 'managers' | 'relations'>('customers');
+  const [activeTab, setActiveTab] = useState<'customers' | 'platforms' | 'nationalities' | 'houses' | 'owners' | 'managers' | 'relations' | 'import'>('customers');
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [platforms, setPlatforms] = useState<Platform[]>([]);
@@ -186,7 +233,7 @@ export default function MasterDataPage() {
   const [ownerForm, setOwnerForm] = useState({ name: '', email: '', phone: '' });
   const [managerForm, setManagerForm] = useState({ name: '', email: '', phone: '' });
   // Login account (email + password) typed in the owner / manager form
-  const [accountForm, setAccountForm] = useState({ email: '', password: '' });
+  const [accountForm, setAccountForm] = useState({ email: '', password: '', admin: false });
   // Owners of the house being edited (part in %, as typed) and the managers that supervise it
   const [relationsForm, setRelationsForm] = useState<{ owners: { ownerId: string; part: string }[]; managerIds: number[] }>({
     owners: [],
@@ -461,9 +508,16 @@ export default function MasterDataPage() {
         }
       }
 
+      const isNewHouse = editingHouse?.house === 'NEW';
       showToast('Το σπίτι & η περίοδος αποθηκεύτηκαν επιτυχώς!');
       setEditingHouse(null);
       await fetchAllMasterData();
+
+      // A new house still needs its owners and their shares: go straight to that form
+      if (isNewHouse && targetHouseAid && canManageAccounts) {
+        setEditingRelations({ house_aid: targetHouseAid, house_name: houseForm.house_name.trim() } as House);
+        setRelationsForm({ owners: [], managerIds: managerId && !isAdmin ? [managerId] : [] });
+      }
     } catch (err: any) {
       console.error(err);
       showToast(`Σφάλμα: ${err.message || 'Αποτυχία αποθήκευσης'}`);
@@ -478,7 +532,7 @@ export default function MasterDataPage() {
 
   const openAccountForm = (accountRole: 'OWNER' | 'MANAGER', personId?: number) => {
     const existing = personId ? accountOf(accountRole, personId) : undefined;
-    setAccountForm({ email: existing?.email || '', password: '' });
+    setAccountForm({ email: existing?.email || '', password: '', admin: existing?.is_admin === true });
   };
 
   /** Returns an error text when the typed account cannot be saved, otherwise null. */
@@ -496,7 +550,8 @@ export default function MasterDataPage() {
 
   const saveAccountOf = async (accountRole: 'OWNER' | 'MANAGER', personId: number) => {
     if (!canManageAccounts || !accountForm.email.trim()) return;
-    await accountsApi.save(accountRole, personId, accountForm.email.trim(), accountForm.password);
+    // the admin flag is the admin's to change; for everybody else it is left alone
+    await accountsApi.save(accountRole, personId, accountForm.email.trim(), accountForm.password, isAdmin && accountRole === 'MANAGER' ? accountForm.admin : undefined);
   };
 
   const handleDeleteAccount = async (accountRole: 'OWNER' | 'MANAGER', personId: number) => {
@@ -504,7 +559,7 @@ export default function MasterDataPage() {
     setActionLoading(true);
     try {
       await accountsApi.remove(accountRole, personId);
-      setAccountForm({ email: '', password: '' });
+      setAccountForm({ email: '', password: '', admin: false });
       showToast('Ο λογαριασμός εισόδου διαγράφηκε');
       await fetchAllMasterData();
     } catch (err: any) {
@@ -553,6 +608,15 @@ export default function MasterDataPage() {
         const created = await masterApi.insert('owners', payload);
         if (created?.owner_aid) await saveAccountOf('OWNER', Number(created.owner_aid));
         showToast('Ο ιδιοκτήτης δημιουργήθηκε επιτυχώς!');
+        // Created from the house relations form: add them to that house with the share still free
+        if (editingRelations && created?.owner_aid) {
+          const newOwnerId = String(created.owner_aid);
+          const remaining = Math.max(0, Math.round((100 - relationsTotal) * 100) / 100);
+          setRelationsForm(prev => ({
+            ...prev,
+            owners: [...prev.owners, { ownerId: newOwnerId, part: remaining > 0 ? String(remaining) : '' }]
+          }));
+        }
       } else if (editingOwner) {
         await masterApi.update('owners', { owner_aid: editingOwner.owner_aid }, payload);
         await saveAccountOf('OWNER', editingOwner.owner_aid);
@@ -635,6 +699,14 @@ export default function MasterDataPage() {
       .filter(mh => Number(mh.f_house_aid) === houseId)
       .map(mh => managers.find(m => m.manager_aid === Number(mh.f_manager_aid)))
       .filter((m): m is Manager => Boolean(m));
+
+  const housesOfOwner = (ownerId: number) =>
+    houseOwners
+      .filter(ho => Number(ho.f_owner_aid) === ownerId)
+      .map(ho => ({
+        label: houses.find(h => h.house_aid === Number(ho.f_house_aid))?.house_name?.trim() || `#${ho.f_house_aid}`,
+        part: Number(ho.house_part)
+      }));
 
   const formatPart = (part: number) => `${Number.isInteger(part) ? part : part.toFixed(2)}%`;
 
@@ -755,6 +827,7 @@ export default function MasterDataPage() {
       case 'owners': return '+ Νέος Ιδιοκτήτης';
       case 'managers': return '+ Νέος Διαχειριστής';
       case 'relations': return null;
+      case 'import': return null;
     }
   };
 
@@ -811,7 +884,9 @@ export default function MasterDataPage() {
               <button
                 type="button"
                 onClick={handleOpenNewActiveModal}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white text-xs font-bold shadow-md shadow-sky-500/20 transition-all cursor-pointer shrink-0 active:scale-95"
+                disabled={!canEdit}
+                title={canEdit ? undefined : READ_ONLY_HINT}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white text-xs font-bold shadow-md shadow-sky-500/20 transition-all cursor-pointer shrink-0 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100"
               >
                 <Plus className="w-4 h-4 stroke-[3]" />
                 <span>{getNewButtonLabel()}</span>
@@ -905,6 +980,18 @@ export default function MasterDataPage() {
             <Link2 className="w-3.5 h-3.5" />
             <span>Σχέσεις Σπιτιών</span>
           </button>
+
+          <button
+            onClick={() => { setActiveTab('import'); setSearch(''); }}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'import'
+                ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20 ring-2 ring-sky-400/40'
+                : isDark ? 'bg-slate-800/60 text-slate-400 hover:text-white hover:bg-slate-800' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Import Κρατήσεων</span>
+          </button>
         </div>
       </div>
 
@@ -952,7 +1039,9 @@ export default function MasterDataPage() {
                       <button
                         type="button"
                         onClick={() => handleOpenCustomerModal(c)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer shadow-sm active:scale-95"
+                        disabled={!canEdit}
+                        title={canEdit ? undefined : READ_ONLY_HINT}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-auto shadow-sm active:scale-95"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         <span>Επεξεργασία</span>
@@ -998,7 +1087,9 @@ export default function MasterDataPage() {
                       <button
                         type="button"
                         onClick={() => handleOpenPlatformModal(p)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer shadow-sm active:scale-95"
+                        disabled={!canEdit}
+                        title={canEdit ? undefined : READ_ONLY_HINT}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-auto shadow-sm active:scale-95"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         <span>Επεξεργασία</span>
@@ -1042,7 +1133,9 @@ export default function MasterDataPage() {
                       <button
                         type="button"
                         onClick={() => handleOpenNationalityModal(n)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer shadow-sm active:scale-95"
+                        disabled={!canEdit}
+                        title={canEdit ? undefined : READ_ONLY_HINT}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-auto shadow-sm active:scale-95"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         <span>Επεξεργασία</span>
@@ -1064,6 +1157,7 @@ export default function MasterDataPage() {
                 <tr className="border-b-2 border-slate-800">
                   <th className="px-4 py-3 font-semibold">ID</th>
                   <th className="px-4 py-3 font-semibold">Όνομα Σπιτιού / Βίλας</th>
+                  <th className="px-4 py-3 font-semibold">Ιδιοκτήτες (ποσοστό)</th>
                   <th className="px-4 py-3 font-semibold">Έναρξη Περιόδου (Start)</th>
                   <th className="px-4 py-3 font-semibold">Λήξη Περιόδου (End)</th>
                   <th className="px-4 py-3 font-semibold">Έτη Ισχύος</th>
@@ -1082,6 +1176,9 @@ export default function MasterDataPage() {
                       <td className="px-4 py-3 font-mono text-slate-500">#{h.house_aid}</td>
                       <td className="px-4 py-3 font-bold text-white text-sm">{h.house_name}</td>
                       <td className="px-4 py-3">
+                        <OwnerShares shares={ownersOfHouse(h.house_aid).map(x => ({ label: x.owner?.name?.trim() || 'Άγνωστος', part: x.part }))} formatPart={formatPart} emptyText="Χωρίς ιδιοκτήτη" />
+                      </td>
+                      <td className="px-4 py-3">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 font-bold">
                           <Calendar className="w-3.5 h-3.5" />
                           {startStr}
@@ -1098,7 +1195,9 @@ export default function MasterDataPage() {
                         <button
                           type="button"
                           onClick={() => handleOpenHouseModal(h)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer shadow-sm active:scale-95"
+                          disabled={!canEdit}
+                          title={canEdit ? undefined : READ_ONLY_HINT}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-auto shadow-sm active:scale-95"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                           <span>Επεξεργασία</span>
@@ -1109,7 +1208,7 @@ export default function MasterDataPage() {
                 })}
                 {filteredHouses.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-500">Δεν βρέθηκαν σπίτια</td>
+                    <td colSpan={7} className="p-8 text-center text-slate-500">Δεν βρέθηκαν σπίτια</td>
                   </tr>
                 )}
               </tbody>
@@ -1123,6 +1222,7 @@ export default function MasterDataPage() {
                   <th className="px-4 py-3 font-semibold">Όνομα Ιδιοκτήτη</th>
                   <th className="px-4 py-3 font-semibold">Email</th>
                   <th className="px-4 py-3 font-semibold">Τηλέφωνο</th>
+                  <th className="px-4 py-3 font-semibold">Σπίτια (ποσοστό)</th>
                   {canManageAccounts && <th className="px-4 py-3 font-semibold">Σύνδεση (login)</th>}
                   <th className="px-4 py-3 font-semibold text-right">Ενέργειες</th>
                 </tr>
@@ -1134,6 +1234,9 @@ export default function MasterDataPage() {
                     <td className="px-4 py-3 font-bold text-white text-sm">{o.name}</td>
                     <td className="px-4 py-3 text-slate-400">{o.email || '-'}</td>
                     <td className="px-4 py-3 text-slate-400">{o.phone || '-'}</td>
+                    <td className="px-4 py-3">
+                      <OwnerShares shares={housesOfOwner(o.owner_aid)} formatPart={formatPart} emptyText="Χωρίς σπίτι" />
+                    </td>
                     {canManageAccounts && (
                       <td className="px-4 py-3">
                         <AccountBadge account={accountOf('OWNER', o.owner_aid)} />
@@ -1143,7 +1246,9 @@ export default function MasterDataPage() {
                       <button
                         type="button"
                         onClick={() => handleOpenOwnerModal(o)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer shadow-sm active:scale-95"
+                        disabled={!canEdit}
+                        title={canEdit ? undefined : READ_ONLY_HINT}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-auto shadow-sm active:scale-95"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         <span>Επεξεργασία</span>
@@ -1153,7 +1258,7 @@ export default function MasterDataPage() {
                 ))}
                 {filteredOwners.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-500">Δεν βρέθηκαν ιδιοκτήτες</td>
+                    <td colSpan={7} className="p-8 text-center text-slate-500">Δεν βρέθηκαν ιδιοκτήτες</td>
                   </tr>
                 )}
               </tbody>
@@ -1206,7 +1311,9 @@ export default function MasterDataPage() {
                         <button
                           type="button"
                           onClick={() => handleOpenManagerModal(m)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer shadow-sm active:scale-95"
+                          disabled={!canEdit}
+                          title={canEdit ? undefined : READ_ONLY_HINT}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-auto shadow-sm active:scale-95"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                           <span>Επεξεργασία</span>
@@ -1222,6 +1329,9 @@ export default function MasterDataPage() {
                 )}
               </tbody>
             </table>
+          ) : activeTab === 'import' ? (
+            /* ── 8. RESERVATIONS IMPORT FROM EXCEL ── */
+            <ReservationImport isDark={isDark} canImport={canEdit} hint={READ_ONLY_HINT} />
           ) : (
             /* ── 7. HOUSE RELATIONS TABLE (house ⟷ owners with share ⟷ managers) ── */
             <table className="w-full text-left text-sm">
@@ -1286,7 +1396,9 @@ export default function MasterDataPage() {
                         <button
                           type="button"
                           onClick={() => handleOpenRelationsModal(h)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer shadow-sm active:scale-95"
+                          disabled={!canEdit}
+                          title={canEdit ? undefined : READ_ONLY_HINT}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-auto shadow-sm active:scale-95"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                           <span>Επεξεργασία</span>
@@ -1633,6 +1745,38 @@ export default function MasterDataPage() {
                 />
               </div>
 
+              {/* Owners and their share (house_owners) */}
+              {editingHouse.house === 'NEW' ? (
+                <p className="p-3 rounded-xl border border-slate-800 bg-slate-950/70 text-slate-400">
+                  Μετά την αποθήκευση θα ορίσεις τους ιδιοκτήτες και το ποσοστό του καθενός.
+                </p>
+              ) : (
+                <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/70 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-indigo-300">Ιδιοκτήτες & ποσοστό ιδιοκτησίας</span>
+                    {canManageAccounts && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const house = editingHouse.house as House;
+                          setEditingHouse(null);
+                          handleOpenRelationsModal(house);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-bold cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Ορισμός</span>
+                      </button>
+                    )}
+                  </div>
+                  <OwnerShares
+                    shares={ownersOfHouse(editingHouse.house.house_aid).map(x => ({ label: x.owner?.name?.trim() || 'Άγνωστος', part: x.part }))}
+                    formatPart={formatPart}
+                    emptyText="Χωρίς ιδιοκτήτη"
+                  />
+                </div>
+              )}
+
               {/* Operating Period Settings (house_to_periods) */}
               <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/70 space-y-3">
                 <div className="flex items-center gap-2 text-amber-400 font-bold">
@@ -1907,6 +2051,7 @@ export default function MasterDataPage() {
                   onChange={setAccountForm}
                   onDelete={() => editingManager && editingManager !== 'NEW' && handleDeleteAccount('MANAGER', editingManager.manager_aid)}
                   busy={actionLoading}
+                  canSetAdmin={isAdmin}
                 />
               ) : (
                 <p className="text-[11px] text-slate-500">
@@ -1937,7 +2082,8 @@ export default function MasterDataPage() {
       )}
 
       {/* ── 7. HOUSE RELATIONS MODAL (owners with share + managers) ── */}
-      {editingRelations && (
+      {/* Hidden (not closed) while a new owner is being created from it, so nothing typed here is lost */}
+      {editingRelations && !editingOwner && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
           <div className={`w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border p-6 space-y-4 shadow-2xl relative transition-colors ${
             isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -2029,6 +2175,14 @@ export default function MasterDataPage() {
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Προσθήκη ιδιοκτήτη</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenOwnerModal()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Νέος ιδιοκτήτης</span>
                   </button>
                   {relationsForm.owners.length > 1 && (
                     <button

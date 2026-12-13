@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { query, insertRow, updateRows, withTransaction, CUSTOMER_WITH_NATIONALITY, errorMessage } from '@/lib/db';
-import { allowedHouseIds, customerInScope, customerInScopeSql, forbidden, requireSession } from '@/lib/access';
+import { allowedHouseIds, customerInScope, customerInScopeSql, forbidden, hiddenManagerIds, isAdmin, requireSession } from '@/lib/access';
 import { MANAGER_ONLY_WRITE_TABLES } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
@@ -66,6 +66,11 @@ export async function GET(request: Request, { params }: Ctx) {
             ? query(`select to_jsonb(t) as row from public."${params.table}" t where ${scope} order by ${cfg.order}`, scope === 'false' ? [] : [houseIds])
             : query(`select to_jsonb(t) as row from public."${params.table}" t order by ${cfg.order}`);
         })();
+    // A hidden manager (system admin) shows up only for their own login
+    if (params.table === 'managers') {
+      const hidden = new Set(await hiddenManagerIds(session));
+      return NextResponse.json({ data: rows.map(r => r.row).filter((m: any) => !hidden.has(Number(m.manager_aid))) });
+    }
     return NextResponse.json({ data: rows.map(r => r.row) });
   } catch (err) {
     return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
@@ -95,7 +100,10 @@ export async function POST(request: Request, { params }: Ctx) {
           'insert into public.houses (house_name, f_city_aid) values ($1, $2) returning to_jsonb(houses.*) as row',
           [data.house_name ?? null, data.f_city_aid ?? null]
         );
-        await run('insert into public.manager_to_house (f_manager_aid, f_house_aid) values ($1, $2)', [session.managerId, created.row.house_aid]);
+        // The admin sees every house anyway; a hidden one must not leave a trace in the links
+        if (!(await isAdmin(session))) {
+          await run('insert into public.manager_to_house (f_manager_aid, f_house_aid) values ($1, $2)', [session.managerId, created.row.house_aid]);
+        }
         return created.row;
       });
       return NextResponse.json({ data: row });
@@ -125,6 +133,9 @@ export async function PATCH(request: Request, { params }: Ctx) {
 
     // Houses, their periods and customers can only be changed within your own scope
     const houseIds = await allowedHouseIds(session);
+    if (params.table === 'managers' && (await hiddenManagerIds(session)).includes(Number(where.manager_aid))) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
     if (params.table === 'houses' && !houseIds.includes(Number(where.house_aid))) return forbidden();
     if (params.table === 'customers' && !(await customerInScope(Number(where.custom_id), houseIds))) return forbidden();
     if (params.table === 'house_to_periods') {

@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Reservation, Platform, House, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax } from '@/lib/models';
+import { Reservation, Platform, House, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateOwnersTax, HouseOwnerRow } from '@/lib/models';
 import { useAuth } from '@/context/AuthContext';
 import {
   BarChart3, TrendingUp, DollarSign, Percent, PieChart as PieIcon,
@@ -59,6 +59,7 @@ export default function AnalyticsPage() {
   const [houses, setHouses] = useState<House[]>([]);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
+  const [houseOwners, setHouseOwners] = useState<HouseOwnerRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [selectedYear, setSelectedYear] = useState<string>('all');
@@ -85,6 +86,7 @@ export default function AnalyticsPage() {
       setHouses(resData.houses || []);
       setTaxItems(resData.taxKlimakaItems || []);
       setTaxKlimaka(resData.taxKlimaka || []);
+      setHouseOwners(resData.houseOwners || []);
     } catch (e) {
       console.error('Error fetching analytics data:', e);
     } finally {
@@ -189,7 +191,10 @@ export default function AnalyticsPage() {
       taxableByYear.set(y, (taxableByYear.get(y) || 0) + Number(r.fee || 0));
     });
     const tax = Array.from(taxableByYear).reduce(
-      (sum, [y, amount]) => sum + calculateProgressiveTax(amount, taxItems, taxKlimaka, y), 0
+      // each owner of the house is taxed on their own part
+      (sum, [y, amount]) =>
+        sum + calculateOwnersTax([{ houseId: financeHouseId, amount }], houseOwners, taxItems, taxKlimaka, y).total,
+      0
     );
     const netCleanProfit = netBeforeTaxExp - totalExpenses - tax;
 
@@ -215,7 +220,7 @@ export default function AnalyticsPage() {
       adr,
       avgStay
     };
-  }, [filteredData, taxItems, taxKlimaka, selectedYear]);
+  }, [filteredData, taxItems, taxKlimaka, houseOwners, financeHouseId, selectedYear]);
 
   // Platform Breakdown
   const platformStats = useMemo(() => {

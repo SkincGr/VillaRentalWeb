@@ -1,6 +1,6 @@
 // Yearly comparison: renting as an individual vs. through a company.
 // Amounts are in EUR per year; all *Pct fields are percentages (22 = 22%).
-import { TaxKlimaka, TaxKlimakaItem, calculateProgressiveTax } from './models';
+import { TaxKlimaka, TaxKlimakaItem, HouseOwnerRow, calculateOwnersTax } from './models';
 
 export interface ComparisonInput {
   revenue: number;          // what guests pay (VAT included when the company charges VAT)
@@ -43,10 +43,13 @@ export interface IndividualTax {
   items: TaxKlimakaItem[];
   scales: TaxKlimaka[];
   year: number;
+  // With several owners each one is taxed on their own part of the amount
+  houseId?: number | null;
+  houseOwners?: HouseOwnerRow[];
 }
 
 function individualTax(amount: number, tax: IndividualTax): number {
-  return calculateProgressiveTax(amount, tax.items, tax.scales, tax.year);
+  return calculateOwnersTax([{ houseId: tax.houseId, amount }], tax.houseOwners ?? [], tax.items, tax.scales, tax.year).total;
 }
 
 export function compareScenarios(i: ComparisonInput, tax: IndividualTax) {

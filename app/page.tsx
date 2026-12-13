@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Reservation, House, Platform, Customer, Nationality, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax, getDefaultDisplayYear } from '@/lib/models';
+import { Reservation, House, Platform, Customer, Nationality, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateOwnersTax, HouseOwnerRow, getDefaultDisplayYear } from '@/lib/models';
 import { useAuth } from '@/context/AuthContext';
 import { 
   Eye, 
@@ -118,7 +118,8 @@ function computePeriodFinancials(
   resList: Reservation[], 
   taxItems: TaxKlimakaItem[], 
   taxKlimakaList: TaxKlimaka[] = [],
-  targetYear?: number
+  targetYear?: number,
+  houseOwners: HouseOwnerRow[] = []
 ) {
   let activeCount = 0;
   let cancelCount = 0;
@@ -129,6 +130,7 @@ function computePeriodFinancials(
   let totalPlatComm = 0;
   let totalMgrComm = 0;
   let totalNetFee = 0;
+  const taxableByHouse = new Map<number | null, number>();
 
   resList.forEach(res => {
     if (res.canceled) {
@@ -157,6 +159,8 @@ function computePeriodFinancials(
     if (isTaxable) {
       taxableFee += fee;
       taxableDays += days;
+      const houseKey = res.f_house_aid ?? null;
+      taxableByHouse.set(houseKey, (taxableByHouse.get(houseKey) || 0) + fee);
     }
 
     const platComm = fee * platRate;
@@ -173,7 +177,14 @@ function computePeriodFinancials(
   const totalCommissions = totalPlatComm + totalMgrComm + perivalon;
   const discountPct = getTaxDiscountPercentage(taxKlimakaList, targetYear);
   const effectiveTaxableAmount = discountPct > 0 ? taxableFee * (1 - discountPct / 100) : taxableFee;
-  const tax = calculateProgressiveTax(taxableFee, taxItems, taxKlimakaList, targetYear);
+  // Each owner pays tax on their own part of the taxable fee; the house pays the sum
+  const { owners: ownerTaxes, total: tax } = calculateOwnersTax(
+    Array.from(taxableByHouse, ([houseId, amount]) => ({ houseId, amount })),
+    houseOwners,
+    taxItems,
+    taxKlimakaList,
+    targetYear
+  );
   const netIncomeAfterTax = totalNetFee - tax;
 
   return {
@@ -191,6 +202,7 @@ function computePeriodFinancials(
     totalCommissions,
     totalNetFee,
     tax,
+    ownerTaxes,
     netIncomeAfterTax
   };
 }
@@ -207,6 +219,7 @@ export default function ReservationsPage() {
   const [expenses, setExpenses] = useState<{ f_house_aid: number | null; dateis: string | null; expense: number }[]>([]);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
+  const [houseOwners, setHouseOwners] = useState<HouseOwnerRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -309,6 +322,10 @@ export default function ReservationsPage() {
 
       if (json.taxKlimaka) {
         setTaxKlimaka(json.taxKlimaka);
+      }
+
+      if (json.houseOwners) {
+        setHouseOwners(json.houseOwners);
       }
 
       if (json.platforms) {
@@ -692,14 +709,16 @@ export default function ReservationsPage() {
     baseYearAndHouseReservations, 
     taxItems, 
     taxKlimaka, 
-    Number(selectedYear)
+    Number(selectedYear),
+    houseOwners
   );
 
   const potentialFinancials = computePeriodFinancials(
     baseYearAndHouseReservations.map(r => ({ ...r, canceled: false })),
     taxItems,
     taxKlimaka,
-    Number(selectedYear)
+    Number(selectedYear),
+    houseOwners
   );
 
   const cancellationLoss = Math.max(0, potentialFinancials.netIncomeAfterTax - actualFinancials.netIncomeAfterTax);
@@ -710,12 +729,13 @@ export default function ReservationsPage() {
   const reportReservations = reservations.filter(res =>
     res.f_house_aid === reportHouseId && getYearFromIso(res.start_date) === selectedYear
   );
-  const reportFinancials = computePeriodFinancials(reportReservations, taxItems, taxKlimaka, Number(selectedYear));
+  const reportFinancials = computePeriodFinancials(reportReservations, taxItems, taxKlimaka, Number(selectedYear), houseOwners);
   const reportPotential = computePeriodFinancials(
     reportReservations.map(r => ({ ...r, canceled: false })),
     taxItems,
     taxKlimaka,
-    Number(selectedYear)
+    Number(selectedYear),
+    houseOwners
   );
   const reportCancellationLoss = Math.max(0, reportPotential.netIncomeAfterTax - reportFinancials.netIncomeAfterTax);
 
@@ -796,6 +816,20 @@ export default function ReservationsPage() {
             >
               <span>+ Νέα Κράτηση</span>
             </button>
+
+            {/* Excel export: unique reservation id first, same layout the import reads */}
+            <a
+              href={`/api/reservations/export${selectedHouseId !== 'ALL' ? `?house=${selectedHouseId}` : ''}`}
+              download
+              title="Λήψη των κρατήσεων σε Excel (με μοναδικό ID κράτησης)"
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                isDark
+                  ? 'bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white'
+                  : 'bg-slate-200/80 border-slate-300 text-slate-700 hover:bg-slate-300'
+              }`}
+            >
+              <span>Export Excel</span>
+            </a>
 
             {/* Toggle Όλα / Τρέχοντα (Visible on all screens) */}
             <button
@@ -1781,19 +1815,49 @@ export default function ReservationsPage() {
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">
-                    Φόρος (Progressive Tax):
-                    {reportFinancials.discountPct > 0 && (
-                      <span className="text-amber-400 text-[10px] ml-1">
-                        (-{reportFinancials.discountPct}% έκπτωση)
+                {reportFinancials.ownerTaxes.length > 1 ? (
+                  /* Several owners: the tax is calculated separately for each one */
+                  <div className="space-y-1.5">
+                    <div className="text-slate-400">
+                      Φόρος ανά ιδιοκτήτη (Progressive Tax):
+                      {reportFinancials.discountPct > 0 && (
+                        <span className="text-amber-400 text-[10px] ml-1">
+                          (-{reportFinancials.discountPct}% έκπτωση)
+                        </span>
+                      )}
+                    </div>
+                    {reportFinancials.ownerTaxes.map((o, index) => (
+                      <div key={o.ownerId ?? `none-${index}`} className="flex items-center justify-between pl-3 text-[11px]">
+                        <span className="text-slate-400">
+                          #{index + 1} {o.name} ({formatPercent(o.part)}) · φορολογητέο €{o.taxableFee.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                        </span>
+                        <span className="font-bold text-rose-400">
+                          -€{o.tax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between border-t border-slate-800/60 pt-1.5">
+                      <span className="text-slate-400">Σύνολο Φόρου:</span>
+                      <span className="font-bold text-sm text-rose-400">
+                        -€{reportFinancials.tax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                       </span>
-                    )}
-                  </span>
-                  <span className="font-bold text-sm text-rose-400">
-                    -€{reportFinancials.tax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">
+                      Φόρος (Progressive Tax):
+                      {reportFinancials.discountPct > 0 && (
+                        <span className="text-amber-400 text-[10px] ml-1">
+                          (-{reportFinancials.discountPct}% έκπτωση)
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-bold text-sm text-rose-400">
+                      -€{reportFinancials.tax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between border-t border-slate-800/60 pt-2.5 text-base font-black">
                   <span>Net Income (After Tax):</span>

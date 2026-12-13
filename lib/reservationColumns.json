@@ -1,0 +1,20 @@
+[
+  { "key": "id", "header": "ID Κράτησης", "width": 14 },
+  { "key": "house", "header": "Σπίτι", "width": 22 },
+  { "key": "platform", "header": "Πλατφόρμα", "width": 18 },
+  { "key": "customer", "header": "Πελάτης", "width": 26 },
+  { "key": "email", "header": "Email", "width": 28 },
+  { "key": "phone", "header": "Τηλέφωνο", "width": 16 },
+  { "key": "start", "header": "Άφιξη", "width": 13 },
+  { "key": "end", "header": "Αναχώρηση", "width": 13 },
+  { "key": "fee", "header": "Ποσό", "width": 11 },
+  { "key": "visitors", "header": "Άτομα", "width": 8 },
+  { "key": "kids", "header": "Παιδιά", "width": 8 },
+  { "key": "advance", "header": "Προκαταβολή", "width": 14 },
+  { "key": "payed", "header": "Πληρωμένη", "width": 12 },
+  { "key": "canceled", "header": "Ακυρωμένη", "width": 12 },
+  { "key": "rank", "header": "Αξιολόγηση", "width": 12 },
+  { "key": "reservationDay", "header": "Ημ. Κράτησης", "width": 14 },
+  { "key": "notes", "header": "Σημειώσεις", "width": 30 },
+  { "key": "comments", "header": "Σχόλια", "width": 30 }
+]

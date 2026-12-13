@@ -49,8 +49,9 @@ async function accountCall(method: string, body?: unknown) {
 export const accountsApi = {
   list: async (): Promise<UserAccount[]> => (await accountCall('GET')).data,
   /** Creates the account, or updates it; an empty password keeps the current one. */
-  save: (role: AccountRole, personId: number, email: string, password: string) =>
-    accountCall('POST', { role, personId, email, password }),
+  // `admin` (system admin flag) is sent only by the admin; leave it out to keep the current value
+  save: (role: AccountRole, personId: number, email: string, password: string, admin?: boolean) =>
+    accountCall('POST', { role, personId, email, password, ...(admin === undefined ? {} : { admin }) }),
   remove: (role: AccountRole, personId: number) => accountCall('DELETE', { role, personId }),
 };
 

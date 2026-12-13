@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useMemo } from 'react';
 import { Scale, RotateCcw } from 'lucide-react';
-import { Reservation, Platform, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage } from '@/lib/models';
+import { Reservation, Platform, TaxKlimaka, TaxKlimakaItem, HouseOwnerRow, getTaxDiscountPercentage } from '@/lib/models';
 import { ComparisonInput, compareScenarios, atRevenue, findBreakEven } from '@/lib/companyComparison';
 import { useAuth } from '@/context/AuthContext';
 import HouseSelect from '@/components/HouseSelect';
@@ -90,6 +90,7 @@ export default function CompanyComparisonPage() {
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
+  const [houseOwners, setHouseOwners] = useState<HouseOwnerRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [typed, setTyped] = useState<Partial<Record<FieldKey, string>>>({});
@@ -126,6 +127,7 @@ export default function CompanyComparisonPage() {
         setHouses(json.houses || []);
         setTaxItems(json.taxKlimakaItems || []);
         setTaxKlimaka(json.taxKlimaka || []);
+        setHouseOwners(json.houseOwners || []);
       } catch (err) {
         console.error('Fetch error:', err);
         setError(true);
@@ -172,8 +174,8 @@ export default function CompanyComparisonPage() {
   }, [defaults, typed]);
 
   const individualTax = useMemo(
-    () => ({ items: taxItems, scales: taxKlimaka, year: currentYear }),
-    [taxItems, taxKlimaka, currentYear]
+    () => ({ items: taxItems, scales: taxKlimaka, year: currentYear, houseId: financeHouseId, houseOwners }),
+    [taxItems, taxKlimaka, currentYear, financeHouseId, houseOwners]
   );
   const discountPct = getTaxDiscountPercentage(taxKlimaka, currentYear);
 

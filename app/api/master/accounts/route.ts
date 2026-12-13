@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { query, errorMessage } from '@/lib/db';
 import { requireManager } from '@/lib/apiAuth';
+import { hiddenManagerIds, isAdmin } from '@/lib/access';
 import {
   AccountRole,
   MAX_PASSWORD_LENGTH,
@@ -23,9 +24,13 @@ export async function GET(request: Request) {
   if (denied instanceof NextResponse) return denied;
   try {
     await ensureAccountsTable();
+    // The account of a hidden admin is listed for nobody but its own user
+    const hidden = await hiddenManagerIds(denied);
     const rows = await query(
-      `select a.account_aid, a.email, a.role, a.f_owner_aid, a.f_manager_aid
-         from public.user_accounts a order by a.account_aid`
+      `select a.account_aid, a.email, a.role, a.f_owner_aid, a.f_manager_aid, a.is_admin
+         from public.user_accounts a
+        where a.f_manager_aid is null or a.f_manager_aid <> all($1::bigint[]) order by a.account_aid`,
+      [hidden]
     );
     return NextResponse.json({ data: rows });
   } catch (err) {
@@ -34,13 +39,18 @@ export async function GET(request: Request) {
 }
 
 // Creates the login account of an owner/manager, or updates it.
-// Body: { role, personId, email, password? }; the password is required for a new account,
+// Body: { role, personId, email, password?, admin? }; the password is required for a new account,
 // and an empty one keeps the current password of an existing account.
+// Only the system admin can make (or stop) an admin, and only the admin can touch an admin's account.
 export async function POST(request: Request) {
   const denied = await requireManager(request);
   if (denied instanceof NextResponse) return denied;
   try {
+    const callerIsAdmin = await isAdmin(denied);
     const body = await request.json().catch(() => ({}));
+    if (body?.role === 'MANAGER' && (await hiddenManagerIds(denied)).includes(Number(body?.personId))) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
     const { role, personId } = body ?? {};
     const email = normalizeEmail(body?.email);
     const password = typeof body?.password === 'string' ? body.password : '';
@@ -55,25 +65,47 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: `Ο κωδικός πρέπει να έχει τουλάχιστον ${MIN_PASSWORD_LENGTH} χαρακτήρες` }, { status: 400 });
     }
 
+    // undefined = leave the admin flag as it is
+    const admin: boolean | undefined = typeof body?.admin === 'boolean' ? body.admin : undefined;
+
     await ensureAccountsTable();
     const column = personColumn(role);
-    const existing = await query(`select account_aid from public.user_accounts where ${column} = $1`, [personId]);
+    const existing = await query<{ account_aid: string; is_admin: boolean }>(
+      `select account_aid, is_admin from public.user_accounts where ${column} = $1`, [personId]
+    );
+    const wasAdmin = existing[0]?.is_admin === true;
+
+    if (!callerIsAdmin) {
+      if (wasAdmin) return NextResponse.json({ error: 'Μόνο ο admin του συστήματος αλλάζει τον λογαριασμό ενός admin' }, { status: 403 });
+      if (admin === true) return NextResponse.json({ error: 'Μόνο ο admin του συστήματος ορίζει admin' }, { status: 403 });
+    }
+    if (admin === true && role !== 'MANAGER') {
+      return NextResponse.json({ error: 'Admin μπορεί να γίνει μόνο διαχειριστής' }, { status: 400 });
+    }
+    // Never leave the system without an admin
+    if (wasAdmin && admin === false) {
+      const others = await query('select 1 from public.user_accounts where is_admin and account_aid <> $1', [existing[0].account_aid]);
+      if (others.length === 0) return NextResponse.json({ error: 'Πρέπει να υπάρχει τουλάχιστον ένας admin' }, { status: 400 });
+    }
 
     if (existing.length === 0) {
       if (!password) {
         return NextResponse.json({ error: 'Ο νέος λογαριασμός χρειάζεται κωδικό' }, { status: 400 });
       }
       await query(
-        `insert into public.user_accounts (email, password_hash, role, ${column}) values ($1, $2, $3, $4)`,
-        [email, await hashPassword(password), role, personId]
+        `insert into public.user_accounts (email, password_hash, role, ${column}, is_admin) values ($1, $2, $3, $4, $5)`,
+        [email, await hashPassword(password), role, personId, admin === true]
       );
     } else if (password) {
       await query(
-        `update public.user_accounts set email = $1, password_hash = $2 where ${column} = $3`,
-        [email, await hashPassword(password), personId]
+        `update public.user_accounts set email = $1, password_hash = $2, is_admin = coalesce($4, is_admin) where ${column} = $3`,
+        [email, await hashPassword(password), personId, admin ?? null]
       );
     } else {
-      await query(`update public.user_accounts set email = $1 where ${column} = $2`, [email, personId]);
+      await query(
+        `update public.user_accounts set email = $1, is_admin = coalesce($3, is_admin) where ${column} = $2`,
+        [email, personId, admin ?? null]
+      );
     }
 
     return NextResponse.json({ success: true, created: existing.length === 0 });
@@ -97,7 +129,22 @@ export async function DELETE(request: Request) {
     if (!isRole(body?.role) || !isId(body?.personId)) {
       return NextResponse.json({ error: 'Invalid role or personId' }, { status: 400 });
     }
+    if (body.role === 'MANAGER' && (await hiddenManagerIds(denied)).includes(body.personId)) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
     await ensureAccountsTable();
+    const target = await query<{ is_admin: boolean }>(
+      `select is_admin from public.user_accounts where ${personColumn(body.role)} = $1`, [body.personId]
+    );
+    if (target[0]?.is_admin) {
+      if (!(await isAdmin(denied))) {
+        return NextResponse.json({ error: 'Μόνο ο admin του συστήματος διαγράφει λογαριασμό admin' }, { status: 403 });
+      }
+      const others = await query(
+        `select 1 from public.user_accounts where is_admin and not (${personColumn(body.role)} = $1)`, [body.personId]
+      );
+      if (others.length === 0) return NextResponse.json({ error: 'Πρέπει να υπάρχει τουλάχιστον ένας admin' }, { status: 400 });
+    }
     await query(`delete from public.user_accounts where ${personColumn(body.role)} = $1`, [body.personId]);
     return NextResponse.json({ success: true });
   } catch (err) {

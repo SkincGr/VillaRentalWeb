@@ -34,7 +34,7 @@ const FINANCE_PAGES = ['/income-projection', '/company-comparison', '/analytics'
 
 export default function Header() {
   const pathname = usePathname();
-  const { user, role, selectedHouseId, setSelectedHouseId, assignedHouseIds, financeHouseId, theme, toggleTheme, logout } = useAuth();
+  const { user, role, isAdmin, selectedHouseId, setSelectedHouseId, assignedHouseIds, financeHouseId, theme, toggleTheme, logout } = useAuth();
   // Financial analyses are always about one house, so "all houses" is not offered there
   const onFinancePage = FINANCE_PAGES.includes(pathname);
   const [houses, setHouses] = useState<House[]>([]);
@@ -121,7 +121,7 @@ export default function Header() {
           {role === 'MANAGER' ? (
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-sky-500/10 border border-sky-500/20 text-sky-400">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Διαχειριστής</span>
+              <span className="hidden sm:inline">{isAdmin ? 'Admin Συστήματος' : 'Διαχειριστής'}</span>
             </div>
           ) : (
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">

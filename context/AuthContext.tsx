@@ -12,6 +12,8 @@ export interface UserSession {
   role: UserRole;
   managerId?: number;
   ownerId?: number;
+  /** The system admin: a manager who sees and does everything */
+  admin?: boolean;
 }
 
 interface AuthContextType {
@@ -19,6 +21,7 @@ interface AuthContextType {
   role: UserRole | null;
   managerId: number | null;
   ownerId: number | null;
+  isAdmin: boolean;
   selectedHouseId: number | 'ALL';
   setSelectedHouseId: (houseId: number | 'ALL') => void;
   assignedHouseIds: number[];
@@ -42,6 +45,7 @@ interface SessionResponse {
   role: UserRole;
   ownerId?: number;
   managerId?: number;
+  admin?: boolean;
   email: string;
   name?: string;
 }
@@ -54,6 +58,7 @@ function toUserSession(data: SessionResponse): UserSession {
     name: data.name || (isManager ? 'Διαχειριστής' : 'Ιδιοκτήτης'),
     email: data.email,
     role: data.role,
+    admin: isManager && data.admin === true,
     ...(isManager ? { managerId: id } : { ownerId: id })
   };
 }
@@ -197,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role: user?.role || null,
         managerId: user?.managerId || null,
         ownerId: user?.ownerId || null,
+        isAdmin: user?.admin === true,
         selectedHouseId,
         setSelectedHouseId,
         assignedHouseIds,

@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   if (session instanceof NextResponse) return session;
   try {
     const houseIds = await allowedHouseIds(session);
-    const [houses, reservations, taxKlimaka, taxItems, platforms, nationalities, customers] = await Promise.all([
+    const [houses, reservations, taxKlimaka, taxItems, platforms, nationalities, customers, houseOwners] = await Promise.all([
       query('select to_jsonb(h) as row from public.houses h where h.house_aid = any($1::bigint[])', [houseIds]).then(r => r.map(x => x.row)),
       query(
         `select ${RESERVATION_WITH_RELATIONS} as row from public.reservations r
@@ -25,6 +25,16 @@ export async function GET(request: Request) {
       query(
         `select ${CUSTOMER_WITH_NATIONALITY} as row from public.customers c
           where ${customerInScopeSql('c', '$1')} order by c.name collate "und-x-icu" asc, c.custom_id`,
+        [houseIds]
+      ).then(r => r.map(x => x.row)),
+      // Who owns each house and what share: the income tax is calculated per owner
+      query(
+        `select to_jsonb(t) as row from (
+           select ho.f_house_aid::int as f_house_aid, ho.f_owner_aid::int as f_owner_aid,
+                  ho.house_part::float8 as house_part, o.name as owner_name
+             from public.house_owners ho left join public.owners o on o.owner_aid = ho.f_owner_aid
+            where ho.f_house_aid = any($1::bigint[]) order by ho.f_house_aid, ho.house_owners_id
+         ) t`,
         [houseIds]
       ).then(r => r.map(x => x.row)),
     ]);
@@ -87,6 +97,7 @@ export async function GET(request: Request) {
       platforms,
       nationalities,
       customers,
+      houseOwners,
       housePeriods
     }, {
       headers: {

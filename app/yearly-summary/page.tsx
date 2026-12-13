@@ -7,7 +7,7 @@ import { CalendarDays, TrendingUp, Receipt, Percent, Wallet, ShieldCheck, BarCha
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend
 } from 'recharts';
-import { TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateProgressiveTax } from '@/lib/models';
+import { TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateOwnersTax, HouseOwnerRow } from '@/lib/models';
 import { useAuth } from '@/context/AuthContext';
 import HouseSelect from '@/components/HouseSelect';
 
@@ -60,7 +60,8 @@ function computeYearFinancials(
   resList: Reservation[], 
   taxItems: TaxKlimakaItem[],
   taxKlimakaList: TaxKlimaka[] = [],
-  targetYear?: number
+  targetYear?: number,
+  houseOwners: HouseOwnerRow[] = []
 ) {
   let activeCount = 0;
   let nonTaxableCount = 0;
@@ -72,6 +73,7 @@ function computeYearFinancials(
   let totalPlatComm = 0;
   let totalMgrComm = 0;
   let totalNetFee = 0;
+  const taxableByHouse = new Map<number | null, number>();
 
   resList.forEach(res => {
     if (res.canceled) return;
@@ -90,6 +92,8 @@ function computeYearFinancials(
     if (isTaxable) {
       taxableFee += fee;
       taxableDays += days;
+      const houseKey = res.f_house_aid ?? null;
+      taxableByHouse.set(houseKey, (taxableByHouse.get(houseKey) || 0) + fee);
     } else {
       nonTaxableCount++;
       nonTaxableDays += days;
@@ -109,7 +113,14 @@ function computeYearFinancials(
   const totalCommissions = totalPlatComm + totalMgrComm + perivalon;
   const discountPct = getTaxDiscountPercentage(taxKlimakaList, targetYear);
   const effectiveTaxableAmount = discountPct > 0 ? taxableFee * (1 - discountPct / 100) : taxableFee;
-  const tax = calculateProgressiveTax(taxableFee, taxItems, taxKlimakaList, targetYear);
+  // Each owner pays tax on their own part of the taxable fee; the house pays the sum
+  const tax = calculateOwnersTax(
+    Array.from(taxableByHouse, ([houseId, amount]) => ({ houseId, amount })),
+    houseOwners,
+    taxItems,
+    taxKlimakaList,
+    targetYear
+  ).total;
   const netIncomeAfterTax = totalNetFee - tax;
   const nonTaxableFee = totalFee - taxableFee;
 
@@ -142,6 +153,7 @@ export default function YearlySummaryPage() {
   const [allExpenses, setExpenses] = useState<Expense[]>([]);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
+  const [houseOwners, setHouseOwners] = useState<HouseOwnerRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -158,6 +170,7 @@ export default function YearlySummaryPage() {
         setHouses(resJson.houses || []);
         setTaxItems(resJson.taxKlimakaItems || []);
         setTaxKlimaka(resJson.taxKlimaka || []);
+        setHouseOwners(resJson.houseOwners || []);
         setExpenses(expRes.expenses || []);
       } finally {
         setLoading(false);
@@ -186,7 +199,7 @@ export default function YearlySummaryPage() {
         parseInt(r.start_date?.split('-')[0] || '0') === year
       );
 
-      const fin = computeYearFinancials(yearRes, taxItems, taxKlimaka, year);
+      const fin = computeYearFinancials(yearRes, taxItems, taxKlimaka, year, houseOwners);
 
       const yearExpenses = expenses
         .filter(e => parseInt((e.dateis || '').split('-')[0] || '0') === year)
@@ -194,7 +207,7 @@ export default function YearlySummaryPage() {
 
       return { year, fin, expenses: yearExpenses };
     });
-  }, [allReservations, allExpenses, financeHouseId, taxItems, taxKlimaka]);
+  }, [allReservations, allExpenses, financeHouseId, taxItems, taxKlimaka, houseOwners]);
 
   // Grand totals
   const totals = useMemo(() => rows.reduce((acc, r) => ({

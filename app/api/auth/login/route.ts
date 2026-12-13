@@ -63,9 +63,9 @@ export async function POST(request: Request) {
 
     await ensureAccountsTable();
     const rows = await query<{
-      password_hash: string; role: 'OWNER' | 'MANAGER'; f_owner_aid: string | null; f_manager_aid: string | null; person_name: string | null;
+      password_hash: string; role: 'OWNER' | 'MANAGER'; f_owner_aid: string | null; f_manager_aid: string | null; person_name: string | null; is_admin: boolean;
     }>(
-      `select a.password_hash, a.role, a.f_owner_aid, a.f_manager_aid,
+      `select a.password_hash, a.role, a.f_owner_aid, a.f_manager_aid, a.is_admin,
               coalesce(o.name, m.name) as person_name
          from public.user_accounts a
          left join public.owners o on o.owner_aid = a.f_owner_aid
@@ -90,6 +90,7 @@ export async function POST(request: Request) {
       role: account.role,
       ownerId,
       managerId,
+      admin: account.is_admin === true,
       name: account.person_name?.trim() || undefined,
       email,
     });
