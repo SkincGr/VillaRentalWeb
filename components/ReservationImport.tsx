@@ -21,7 +21,15 @@ const KIND_LABEL = { new: 'Νέα', skip: 'Παράλειψη', error: 'Σφάλ
  * Import of new reservations from an Excel file: check the file first (nothing is written),
  * then confirm. Same layout as the export of the Reservations page.
  */
-export default function ReservationImport({ isDark, canImport, hint }: { isDark: boolean; canImport: boolean; hint: string }) {
+export default function ReservationImport({
+  isDark, canImport, hint, onImported
+}: {
+  isDark: boolean;
+  canImport: boolean;
+  hint: string;
+  /** Called after reservations were written, so the page behind can reload its list */
+  onImported?: () => void;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -50,6 +58,7 @@ export default function ReservationImport({ isDark, canImport, hint }: { isDark:
         // The file is done: choosing it again must not be possible by accident
         setFile(null);
         if (inputRef.current) inputRef.current.value = '';
+        onImported?.();
       }
     } catch (err: any) {
       setResult(null);

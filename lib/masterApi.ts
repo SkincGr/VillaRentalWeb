@@ -61,4 +61,6 @@ export const masterApi = {
   insert: <T = any>(table: string, data: Record<string, unknown>) => call<T>('POST', table, { data }),
   update: <T = any>(table: string, where: Record<string, unknown>, data: Record<string, unknown>) =>
     call<T[]>('PATCH', table, { where, data }),
+  /** Only managers can be removed (the server refuses every other table). */
+  remove: (table: string, where: Record<string, unknown>) => call<unknown>('DELETE', table, { where }),
 };

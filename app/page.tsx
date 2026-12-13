@@ -6,6 +6,8 @@ import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Reservation, House, Platform, Customer, Nationality, TaxKlimaka, TaxKlimakaItem, getTaxDiscountPercentage, calculateOwnersTax, HouseOwnerRow, getDefaultDisplayYear } from '@/lib/models';
 import { useAuth } from '@/context/AuthContext';
+import ReservationImport from '@/components/ReservationImport';
+import { reservationTable, copyTable } from '@/lib/reservationExport';
 import { 
   Eye, 
   X, 
@@ -33,7 +35,12 @@ import {
   UserPlus,
   RotateCcw,
   History,
-  Star
+  Star,
+  FileSpreadsheet,
+  ClipboardCopy,
+  ChevronDown,
+  Download,
+  Upload
 } from 'lucide-react';
 
 function isPlatformTaxable(platform: any): boolean {
@@ -227,6 +234,16 @@ export default function ReservationsPage() {
   const [selectedYear, setSelectedYear] = useState<string>('2026');
   const [selectedHouseId, setSelectedHouseId] = useState<number | 'ALL'>('ALL');
   const [onlyCurrent, setOnlyCurrent] = useState<boolean>(false);
+  const [showExcelMenu, setShowExcelMenu] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
+  // Export popup: which fields, and the whole file or what the screen shows
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportDest, setExportDest] = useState<'excel' | 'clipboard'>('excel');
+  const [exportNotice, setExportNotice] = useState('');
+  const [exportFields, setExportFields] = useState<'all' | 'short'>('all');
+  const [exportScope, setExportScope] = useState<'file' | 'screen'>('file');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [hideCancelled, setHideCancelled] = useState<boolean>(false);
 
   // Main Modals
@@ -745,6 +762,49 @@ export default function ReservationsPage() {
     .reduce((sum, e) => sum + Number(e.expense || 0), 0);
   const reportFinalAmount = reportFinancials.netIncomeAfterTax - reportExpenses;
 
+  // Downloads the Excel chosen in the Export popup (the server only ever returns the user's own houses)
+  const runExport = async () => {
+    setExporting(true);
+    setExportError('');
+    setExportNotice('');
+    try {
+      if (exportDest === 'clipboard') {
+        // Built here from the reservations the page already has (the same ones the server would send)
+        const list = exportScope === 'screen' ? filteredReservations : reservations;
+        await copyTable(reservationTable(list, exportFields, navigator.language));
+        setExportNotice(`Αντιγράφηκαν ${list.length} κρατήσεις. Κάνε επικόλληση (Ctrl+V) όπου θέλεις.`);
+        return;
+      }
+
+      const res = await fetch('/api/reservations/export', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fields: exportFields,
+          ...(exportScope === 'screen' ? { ids: filteredReservations.map(r => r.reser_id) } : {})
+        })
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json?.error || `Request failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `krathseis-export${exportFields === 'short' ? '-short' : ''}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(link.href);
+      setShowExportModal(false);
+    } catch (err: any) {
+      setExportError(err.message || 'Αποτυχία export');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const openFinancialModal = () => {
     setFinancialHouseId(selectedHouseId !== 'ALL' ? selectedHouseId : (houses[0]?.house_aid ?? null));
     setShowFinancialModal(true);
@@ -816,20 +876,6 @@ export default function ReservationsPage() {
             >
               <span>+ Νέα Κράτηση</span>
             </button>
-
-            {/* Excel export: unique reservation id first, same layout the import reads */}
-            <a
-              href={`/api/reservations/export${selectedHouseId !== 'ALL' ? `?house=${selectedHouseId}` : ''}`}
-              download
-              title="Λήψη των κρατήσεων σε Excel (με μοναδικό ID κράτησης)"
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                isDark
-                  ? 'bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white'
-                  : 'bg-slate-200/80 border-slate-300 text-slate-700 hover:bg-slate-300'
-              }`}
-            >
-              <span>Export Excel</span>
-            </a>
 
             {/* Toggle Όλα / Τρέχοντα (Visible on all screens) */}
             <button
@@ -912,12 +958,64 @@ export default function ReservationsPage() {
             </button>
           </div>
 
-          {listCancelledCount > 0 && (
-            <div className="flex items-center gap-1 text-rose-500 text-[11px]">
-              <Ban className="w-3 h-3" />
-              <span>{listCancelledCount} ακυρώσεις</span>
+          <div className="flex items-center gap-3 ml-auto">
+            {listCancelledCount > 0 && (
+              <div className="flex items-center gap-1 text-rose-500 text-[11px]">
+                <Ban className="w-3 h-3" />
+                <span>{listCancelledCount} ακυρώσεις</span>
+              </div>
+            )}
+
+            {/* Excel: export (unique reservation id first) and import of new reservations */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowExcelMenu(open => !open)}
+                aria-haspopup="menu"
+                aria-expanded={showExcelMenu}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  isDark
+                    ? 'bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white'
+                    : 'bg-slate-200/80 border-slate-300 text-slate-700 hover:bg-slate-300'
+                }`}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Import/Export</span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+
+              {showExcelMenu && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setShowExcelMenu(false)} />
+                  <div
+                    role="menu"
+                    className={`absolute right-0 top-full mt-1.5 z-40 min-w-[210px] rounded-xl border p-1 shadow-xl ${
+                      isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => { setShowExcelMenu(false); setExportError(''); setExportNotice(''); setShowExportModal(true); }}
+                      className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
+                    >
+                      <Download className="w-3.5 h-3.5 text-sky-400" />
+                      <span>Export</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => { setShowExcelMenu(false); setShowImportModal(true); }}
+                      className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
+                    >
+                      <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Import Excel</span>
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
-          )}
+          </div>
         </div>
       </div>
 
@@ -1679,6 +1777,165 @@ export default function ReservationsPage() {
                 <span>Οριστική Διαγραφή</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── EXPORT POPUP ── */}
+      {showExportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+          <div className={`w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl relative transition-colors max-h-[90vh] overflow-y-auto ${
+            isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
+          }`}>
+            <div className="flex items-center justify-between border-b border-slate-800/60 pb-3">
+              <h3 className="text-base font-extrabold flex items-center gap-2">
+                <Download className="w-4 h-4 text-sky-400" />
+                Export
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowExportModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                aria-label="Κλείσιμο"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-extrabold text-sm">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="export-dest"
+                    checked={exportDest === 'excel'}
+                    onChange={() => { setExportDest('excel'); setExportNotice(''); setExportError(''); }}
+                    className="accent-sky-500"
+                  />
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                  <span>Σε Excel</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="export-dest"
+                    checked={exportDest === 'clipboard'}
+                    onChange={() => { setExportDest('clipboard'); setExportNotice(''); setExportError(''); }}
+                    className="accent-sky-500"
+                  />
+                  <ClipboardCopy className="w-4 h-4 text-amber-400" />
+                  <span>Clipboard</span>
+                </label>
+              </div>
+              <p className="text-[11px] text-slate-500 -mt-2">
+                {exportDest === 'excel'
+                  ? 'Κατεβαίνει αρχείο .xlsx.'
+                  : 'Αντιγράφεται ως πίνακας· κάνε επικόλληση (Ctrl+V) σε Excel, Google Sheets, email ή σημειώσεις.'}
+              </p>
+
+              <fieldset className={`p-3 rounded-xl border space-y-2 ${isDark ? 'border-slate-800 bg-slate-950/70' : 'border-slate-200 bg-slate-50'}`}>
+                <legend className="px-1.5 font-bold text-slate-400">Πεδία</legend>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="radio" name="export-fields" checked={exportFields === 'all'} onChange={() => setExportFields('all')} className="mt-0.5 accent-sky-500" />
+                  <span>
+                    <span className="font-bold">Όλα τα πεδία</span>
+                    <span className="block text-[11px] text-slate-500">Όλες οι στήλες (ίδια διάταξη με το import)</span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="radio" name="export-fields" checked={exportFields === 'short'} onChange={() => setExportFields('short')} className="mt-0.5 accent-sky-500" />
+                  <span>
+                    <span className="font-bold">Ημερομηνίες - Πελάτης - Εθνικότητα</span>
+                    <span className="block text-[11px] text-slate-500">Μόνο αυτά, μαζί με το ID κράτησης και το Σπίτι</span>
+                  </span>
+                </label>
+              </fieldset>
+
+              <fieldset className={`p-3 rounded-xl border space-y-2 ${isDark ? 'border-slate-800 bg-slate-950/70' : 'border-slate-200 bg-slate-50'}`}>
+                <legend className="px-1.5 font-bold text-slate-400">Κρατήσεις</legend>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="radio" name="export-scope" checked={exportScope === 'file'} onChange={() => setExportScope('file')} className="mt-0.5 accent-sky-500" />
+                  <span>
+                    <span className="font-bold">Όλο το Αρχείο</span>
+                    <span className="block text-[11px] text-slate-500">Όλες οι κρατήσεις, όλα τα έτη ({reservations.length})</span>
+                  </span>
+                </label>
+                <label className={`flex items-start gap-2 ${filteredReservations.length === 0 ? 'opacity-50' : 'cursor-pointer'}`}>
+                  <input
+                    type="radio"
+                    name="export-scope"
+                    checked={exportScope === 'screen'}
+                    disabled={filteredReservations.length === 0}
+                    onChange={() => setExportScope('screen')}
+                    className="mt-0.5 accent-sky-500"
+                  />
+                  <span>
+                    <span className="font-bold">Στοιχεία Οθόνης</span>
+                    <span className="block text-[11px] text-slate-500">Όσες κρατήσεις φαίνονται τώρα, με τα φίλτρα της σελίδας ({filteredReservations.length})</span>
+                  </span>
+                </label>
+              </fieldset>
+
+              {exportError && (
+                <p className="p-2.5 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 font-semibold">{exportError}</p>
+              )}
+              {exportNotice && (
+                <p className="p-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-semibold flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{exportNotice}</span>
+                </p>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-slate-800/60 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowExportModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Ακύρωση
+              </button>
+              <button
+                type="button"
+                onClick={runExport}
+                disabled={exporting}
+                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer shadow-md disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {exporting
+                  ? <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  : exportDest === 'clipboard' ? <ClipboardCopy className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+                <span>{exportDest === 'clipboard' ? 'Αντιγραφή' : 'Export'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── EXCEL IMPORT POPUP ── */}
+      {showImportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+          <div className={`w-full max-w-4xl rounded-2xl border shadow-2xl relative transition-colors max-h-[90vh] overflow-y-auto ${
+            isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
+          }`}>
+            <div className={`sticky top-0 z-10 flex items-center justify-between border-b px-5 py-3 ${
+              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+            }`}>
+              <h3 className="text-base font-extrabold">Import Κρατήσεων από Excel</h3>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                aria-label="Κλείσιμο"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <ReservationImport
+              isDark={isDark}
+              canImport={role === 'MANAGER'}
+              hint="Το import κρατήσεων το κάνει μόνο ο διαχειριστής"
+              onImported={fetchData}
+            />
           </div>
         </div>
       )}

@@ -34,10 +34,8 @@ import {
   Briefcase,
   Link2,
   Trash2,
-  KeyRound,
-  FileSpreadsheet
+  KeyRound
 } from 'lucide-react';
-import ReservationImport from '@/components/ReservationImport';
 
 const MONTH_OPTIONS = [
   { val: 1, name: '01 - Ιανουάριος (January)' },
@@ -185,7 +183,7 @@ export default function MasterDataPage() {
   // The general data are changed by the manager only; everybody else just looks at them
   const canEdit = role === 'MANAGER';
 
-  const [activeTab, setActiveTab] = useState<'customers' | 'platforms' | 'nationalities' | 'houses' | 'owners' | 'managers' | 'relations' | 'import'>('customers');
+  const [activeTab, setActiveTab] = useState<'customers' | 'platforms' | 'nationalities' | 'houses' | 'owners' | 'managers' | 'relations'>('customers');
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [platforms, setPlatforms] = useState<Platform[]>([]);
@@ -244,9 +242,11 @@ export default function MasterDataPage() {
     fetchAllMasterData();
   }, []);
 
+  const isErrorToast = (msg: string) => /^Σφάλμα|χρειάζεται|πρέπει|Συμπλήρωσε|Μη έγκυρ/.test(msg);
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    // errors stay longer: they are what the user has to read and act on
+    setTimeout(() => setToastMessage(null), isErrorToast(msg) ? 7000 : 3500);
   };
 
   async function fetchAllMasterData() {
@@ -782,6 +782,23 @@ export default function MasterDataPage() {
     }
   };
 
+  const handleDeleteManager = async () => {
+    if (!editingManager || editingManager === 'NEW') return;
+    const target = editingManager;
+    if (!window.confirm(`Να διαγραφεί ο διαχειριστής «${target.name?.trim()}»; Διαγράφεται και ο λογαριασμός εισόδου του. Δεν μπορεί να αναιρεθεί.`)) return;
+    setActionLoading(true);
+    try {
+      await masterApi.remove('managers', { manager_aid: target.manager_aid });
+      showToast('Ο διαχειριστής διαγράφηκε');
+      setEditingManager(null);
+      await fetchAllMasterData();
+    } catch (err: any) {
+      showToast(`Σφάλμα: ${err.message || 'Αποτυχία διαγραφής'}`);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   // ── FILTERED DATA ──────────────────────────────────────────────────────────
   const q = search.toLowerCase();
 
@@ -827,7 +844,6 @@ export default function MasterDataPage() {
       case 'owners': return '+ Νέος Ιδιοκτήτης';
       case 'managers': return '+ Νέος Διαχειριστής';
       case 'relations': return null;
-      case 'import': return null;
     }
   };
 
@@ -845,9 +861,14 @@ export default function MasterDataPage() {
   return (
     <div className="h-full flex flex-col max-w-6xl mx-auto w-full overflow-hidden space-y-4">
       {/* Toast feedback */}
+      {/* Above the modals (z-50): messages of a form that stays open (errors) used to hide behind its backdrop */}
       {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 bg-slate-900 border border-sky-500/50 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3 animate-fade-in">
-          <Check className="w-4 h-4 text-sky-400 shrink-0" />
+        <div className={`fixed top-5 right-5 z-[100] max-w-sm bg-slate-900 border text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3 animate-fade-in ${
+          isErrorToast(toastMessage) ? 'border-red-500/60' : 'border-sky-500/50'
+        }`}>
+          {isErrorToast(toastMessage)
+            ? <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+            : <Check className="w-4 h-4 text-sky-400 shrink-0" />}
           <span className="text-xs font-bold">{toastMessage}</span>
         </div>
       )}
@@ -979,18 +1000,6 @@ export default function MasterDataPage() {
           >
             <Link2 className="w-3.5 h-3.5" />
             <span>Σχέσεις Σπιτιών</span>
-          </button>
-
-          <button
-            onClick={() => { setActiveTab('import'); setSearch(''); }}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              activeTab === 'import'
-                ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20 ring-2 ring-sky-400/40'
-                : isDark ? 'bg-slate-800/60 text-slate-400 hover:text-white hover:bg-slate-800' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Import Κρατήσεων</span>
           </button>
         </div>
       </div>
@@ -1329,9 +1338,6 @@ export default function MasterDataPage() {
                 )}
               </tbody>
             </table>
-          ) : activeTab === 'import' ? (
-            /* ── 8. RESERVATIONS IMPORT FROM EXCEL ── */
-            <ReservationImport isDark={isDark} canImport={canEdit} hint={READ_ONLY_HINT} />
           ) : (
             /* ── 7. HOUSE RELATIONS TABLE (house ⟷ owners with share ⟷ managers) ── */
             <table className="w-full text-left text-sm">
@@ -2060,6 +2066,17 @@ export default function MasterDataPage() {
               )}
 
               <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
+                {editingManager !== 'NEW' && canEdit && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteManager}
+                    disabled={actionLoading}
+                    className="mr-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-red-400 hover:bg-red-500/10 border border-red-500/30 text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Διαγραφή Διαχειριστή</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setEditingManager(null)}

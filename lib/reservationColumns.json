@@ -5,6 +5,7 @@
   { "key": "customer", "header": "Πελάτης", "width": 26 },
   { "key": "email", "header": "Email", "width": 28 },
   { "key": "phone", "header": "Τηλέφωνο", "width": 16 },
+  { "key": "nationality", "header": "Εθνικότητα", "width": 16, "exportOnly": true },
   { "key": "start", "header": "Άφιξη", "width": 13 },
   { "key": "end", "header": "Αναχώρηση", "width": 13 },
   { "key": "fee", "header": "Ποσό", "width": 11 },

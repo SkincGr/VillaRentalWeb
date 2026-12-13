@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { query, insertRow, updateRows, withTransaction, CUSTOMER_WITH_NATIONALITY, errorMessage } from '@/lib/db';
 import { allowedHouseIds, customerInScope, customerInScopeSql, forbidden, hiddenManagerIds, isAdmin, requireSession } from '@/lib/access';
+import { ensureAccountsTable } from '@/lib/accounts';
 import { MANAGER_ONLY_WRITE_TABLES } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
@@ -150,6 +151,62 @@ export async function PATCH(request: Request, { params }: Ctx) {
 
     const rows = await updateRows(params.table, where, data);
     return NextResponse.json({ data: rows });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
+  }
+}
+
+// Body: { where: { manager_aid } } — removes a manager (their login account and house links go with them).
+// Only managers can be removed here; owners, houses and the rest are deliberately not deletable from this page.
+export async function DELETE(request: Request, { params }: Ctx) {
+  if (params.table !== 'managers') return NextResponse.json({ error: 'Not allowed' }, { status: 405 });
+  const session = await requireSession(request);
+  if (session instanceof NextResponse) return session;
+  if (session.role !== 'MANAGER') return forbidden();
+  try {
+    const body = await request.json().catch(() => ({}));
+    const managerId = Number(body?.where?.manager_aid);
+    if (!Number.isInteger(managerId) || managerId <= 0) {
+      return NextResponse.json({ error: 'Invalid manager' }, { status: 400 });
+    }
+    if ((await hiddenManagerIds(session)).includes(managerId)) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
+    if (managerId === session.managerId) {
+      return NextResponse.json({ error: 'Δεν μπορείς να διαγράψεις τον εαυτό σου' }, { status: 400 });
+    }
+
+    // An admin's account is the admin's to remove, and the system keeps at least one admin
+    await ensureAccountsTable();
+    const account = await query<{ is_admin: boolean }>('select is_admin from public.user_accounts where f_manager_aid = $1', [managerId]);
+    if (account[0]?.is_admin) {
+      if (!(await isAdmin(session))) return NextResponse.json({ error: 'Μόνο ο admin του συστήματος διαγράφει έναν admin' }, { status: 403 });
+      const others = await query('select 1 from public.user_accounts where is_admin and f_manager_aid is distinct from $1', [managerId]);
+      if (others.length === 0) return NextResponse.json({ error: 'Πρέπει να υπάρχει τουλάχιστον ένας admin' }, { status: 400 });
+    }
+
+    // A house must not be left without a supervising manager
+    const alone = await query<{ house_name: string | null }>(
+      `select h.house_name from public.manager_to_house m
+         join public.houses h on h.house_aid = m.f_house_aid
+        where m.f_manager_aid = $1
+          and not exists (select 1 from public.manager_to_house o where o.f_house_aid = m.f_house_aid and o.f_manager_aid <> $1)`,
+      [managerId]
+    );
+    if (alone.length > 0) {
+      const names = alone.map(h => h.house_name?.trim()).join(', ');
+      return NextResponse.json(
+        { error: `Ο διαχειριστής είναι ο μόνος που εποπτεύει: ${names}. Όρισε πρώτα άλλον στις Σχέσεις Σπιτιών.` },
+        { status: 409 }
+      );
+    }
+
+    await withTransaction(async run => {
+      await run('delete from public.user_accounts where f_manager_aid = $1', [managerId]);
+      await run('delete from public.manager_to_house where f_manager_aid = $1', [managerId]);
+      await run('delete from public.managers where manager_aid = $1', [managerId]);
+    });
+    return NextResponse.json({ success: true });
   } catch (err) {
     return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
