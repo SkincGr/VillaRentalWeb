@@ -1149,39 +1149,39 @@ export default function ReservationsPage() {
                     )}
                   </div>
 
-                  {/* Top Right: Month-Year Badge (mobile: Payed checkbox right below it) */}
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
-                    <span className="px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-bold bg-indigo-600 text-white shadow-sm">
-                      {monthBadge}
-                    </span>
-                    {!res.canceled && (
-                      <button
-                        type="button"
-                        onClick={(e) => handleTogglePayed(res, e)}
-                        className={`sm:hidden flex items-center gap-1.5 px-2 py-0.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer ${
-                          res.payed
-                            ? 'bg-amber-500/20 border-amber-500/40 text-amber-400'
-                            : isDark
-                              ? 'bg-slate-800/60 border-slate-700 text-slate-500'
-                              : 'bg-slate-100 border-slate-300 text-slate-400'
-                        }`}
-                        title={res.payed ? 'Πληρώθηκε — Κλικ για αναίρεση' : 'Σημείωση ως Πληρωμένο'}
-                      >
-                        <span className={`w-3.5 h-3.5 rounded border-2 flex items-center justify-center shrink-0 ${
-                          res.payed ? 'border-amber-400 bg-amber-400' : 'border-current'
-                        }`}>
-                          {res.payed && <span className="text-white text-[9px] font-black">✓</span>}
-                        </span>
-                        <span>Payed</span>
-                      </button>
-                    )}
-                  </div>
+                  {/* Top Right: Month-Year Badge */}
+                  <span className="px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-bold bg-indigo-600 text-white shadow-sm shrink-0">
+                    {monthBadge}
+                  </span>
                 </div>
 
-                {/* Line 2: Dates & Duration (e.g. 10/05/2026 - 15/05/2026 (5 days)) */}
-                <div className="mt-1 text-xs italic text-slate-400 font-semibold flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <span>{startDisplay} - {endDisplay}</span>
-                  {diffDays > 0 && <span className="text-slate-500 not-italic">({diffDays} days)</span>}
+                {/* Line 2: Dates & Duration (e.g. 10/05/2026 - 15/05/2026 (5 days)); mobile: Payed checkbox on right */}
+                <div className="mt-1 text-xs italic text-slate-400 font-semibold flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <span>{startDisplay} - {endDisplay}</span>
+                    {diffDays > 0 && <span className="text-slate-500 not-italic">({diffDays} days)</span>}
+                  </div>
+                  {!res.canceled && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleTogglePayed(res, e)}
+                      className={`sm:hidden flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer shrink-0 ${
+                        res.payed
+                          ? 'bg-amber-500/20 border-amber-500/40 text-amber-400'
+                          : isDark
+                            ? 'bg-slate-800/60 border-slate-700 text-slate-500'
+                            : 'bg-slate-100 border-slate-300 text-slate-400'
+                      }`}
+                      title={res.payed ? 'Πληρώθηκε — Κλικ για αναίρεση' : 'Σημείωση ως Πληρωμένο'}
+                    >
+                      <span className={`w-3.5 h-3.5 rounded border-2 flex items-center justify-center shrink-0 ${
+                        res.payed ? 'border-amber-400 bg-amber-400' : 'border-current'
+                      }`}>
+                        {res.payed && <span className="text-white text-[9px] font-black">✓</span>}
+                      </span>
+                      <span>Payed</span>
+                    </button>
+                  )}
                   {isIncomingTurnover && (
                     <>
                       {/* Mobile-only: Triangle icon with exclamation */}
