@@ -1156,7 +1156,7 @@ export default function ReservationsPage() {
                 </div>
 
                 {/* Line 2: Dates & Duration (e.g. 10/05/2026 - 15/05/2026 (5 days)); mobile: Payed checkbox on right */}
-                <div className="mt-1 text-xs italic text-slate-400 font-semibold flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+                <div className="mt-1 text-xs italic text-slate-400 font-semibold flex flex-wrap items-end justify-between gap-1.5 sm:gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <span>{startDisplay} - {endDisplay}</span>
                     {diffDays > 0 && <span className="text-slate-500 not-italic">({diffDays} days)</span>}
