@@ -906,22 +906,11 @@ export default function ReservationsPage() {
                 <span>Οικονομικά</span>
               </button>
             </div>
-
-            {/* Mobile-only: Financial Summary Button placed in Top Row */}
-            <button
-              type="button"
-              onClick={openFinancialModal}
-              className="sm:hidden flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer shadow-sm active:scale-95"
-              title="Αναλυτικά Οικονομικά Στοιχεία & Φόρος"
-            >
-              <BarChart3 className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Οικονομικά</span>
-            </button>
           </div>
         </div>
 
         {/* Line 2: Counters & Summary */}
-        <div className={`pt-2 border-t text-xs font-semibold flex items-center justify-between gap-2 ${
+        <div className={`pt-2 border-t text-xs font-semibold flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between ${
           isDark ? 'border-slate-800 text-slate-400' : 'border-sky-200/80 text-sky-900'
         }`}>
           <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
@@ -944,9 +933,20 @@ export default function ReservationsPage() {
                 (φόρος €{Math.round(actualFinancials.tax).toLocaleString('el-GR', { maximumFractionDigits: 0 })})
               </span>
             </div>
+
+            {/* Mobile-only: Financial Summary Button on the reservations line */}
+            <button
+              type="button"
+              onClick={openFinancialModal}
+              className="sm:hidden ml-auto flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer shadow-sm active:scale-95"
+              title="Αναλυτικά Οικονομικά Στοιχεία & Φόρος"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Οικονομικά</span>
+            </button>
           </div>
 
-          <div ref={line2ButtonsRef} className="flex flex-wrap items-center justify-end gap-2 ml-auto">
+          <div ref={line2ButtonsRef} className="flex flex-wrap items-center justify-start gap-2 sm:justify-end sm:ml-auto">
             {/* Toggle Όλα / Τρέχοντα (Visible on all screens) */}
             <button
               type="button"
