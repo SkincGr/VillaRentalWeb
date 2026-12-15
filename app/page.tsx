@@ -1155,33 +1155,13 @@ export default function ReservationsPage() {
                   </span>
                 </div>
 
-                {/* Line 2: Dates & Duration (e.g. 10/05/2026 - 15/05/2026 (5 days)); mobile: Payed checkbox on right */}
-                <div className="mt-1 text-xs italic text-slate-400 font-semibold flex flex-wrap items-end justify-between gap-1.5 sm:gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <span>{startDisplay} - {endDisplay}</span>
-                    {diffDays > 0 && <span className="text-slate-500 not-italic">({diffDays} days)</span>}
-                  </div>
-                  {!res.canceled && (
-                    <button
-                      type="button"
-                      onClick={(e) => handleTogglePayed(res, e)}
-                      className={`sm:hidden flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer shrink-0 mt-2 ${
-                        res.payed
-                          ? 'bg-amber-500/20 border-amber-500/40 text-amber-400'
-                          : isDark
-                            ? 'bg-slate-800/60 border-slate-700 text-slate-500'
-                            : 'bg-slate-100 border-slate-300 text-slate-400'
-                      }`}
-                      title={res.payed ? 'Πληρώθηκε — Κλικ για αναίρεση' : 'Σημείωση ως Πληρωμένο'}
-                    >
-                      <span className={`w-3.5 h-3.5 rounded border-2 flex items-center justify-center shrink-0 ${
-                        res.payed ? 'border-amber-400 bg-amber-400' : 'border-current'
-                      }`}>
-                        {res.payed && <span className="text-white text-[9px] font-black">✓</span>}
-                      </span>
-                      <span>Payed</span>
-                    </button>
-                  )}
+                {/* Lines 2-3: dates and Fee/Manager on the left; mobile: Payed checkbox on the right, its bottom level with the Fee line */}
+                <div className="mt-1 flex items-end justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                {/* Line 2: Dates & Duration (e.g. 10/05/2026 - 15/05/2026 (5 days)) */}
+                <div className="text-xs italic text-slate-400 font-semibold flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <span>{startDisplay} - {endDisplay}</span>
+                  {diffDays > 0 && <span className="text-slate-500 not-italic">({diffDays} days)</span>}
                   {isIncomingTurnover && (
                     <>
                       {/* Mobile-only: Triangle icon with exclamation */}
@@ -1206,6 +1186,29 @@ export default function ReservationsPage() {
                   <span>Manager: <strong className="text-indigo-400">€{managerCommission.toLocaleString('el-GR', { minimumFractionDigits: 2 })}</strong></span>
                   {(res.advanced_payment ?? 0) > 0 && (
                     <span className="text-amber-400">/ Προκ: <strong>€{Number(res.advanced_payment).toLocaleString('el-GR', { minimumFractionDigits: 2 })}</strong></span>
+                  )}
+                </div>
+                </div>
+                  {!res.canceled && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleTogglePayed(res, e)}
+                      className={`sm:hidden flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer shrink-0 self-end ${
+                        res.payed
+                          ? 'bg-amber-500/20 border-amber-500/40 text-amber-400'
+                          : isDark
+                            ? 'bg-slate-800/60 border-slate-700 text-slate-500'
+                            : 'bg-slate-100 border-slate-300 text-slate-400'
+                      }`}
+                      title={res.payed ? 'Πληρώθηκε — Κλικ για αναίρεση' : 'Σημείωση ως Πληρωμένο'}
+                    >
+                      <span className={`w-3.5 h-3.5 rounded border-2 flex items-center justify-center shrink-0 ${
+                        res.payed ? 'border-amber-400 bg-amber-400' : 'border-current'
+                      }`}>
+                        {res.payed && <span className="text-white text-[9px] font-black">✓</span>}
+                      </span>
+                      <span>Payed</span>
+                    </button>
                   )}
                 </div>
 
