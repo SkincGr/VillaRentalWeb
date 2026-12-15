@@ -101,8 +101,13 @@ export async function POST(request: Request, { params }: Ctx) {
           'insert into public.houses (house_name, f_city_aid) values ($1, $2) returning to_jsonb(houses.*) as row',
           [data.house_name ?? null, data.f_city_aid ?? null]
         );
-        // The admin sees every house anyway; a hidden one must not leave a trace in the links
-        if (!(await isAdmin(session))) {
+        // The creator becomes a manager of the house, admin or not. Only the hidden admin must not
+        // leave a trace in the links.
+        const [own] = await run(
+          'select is_hidden from public.user_accounts where f_manager_aid = $1 and lower(email) = $2',
+          [session.managerId, session.email]
+        );
+        if (own?.is_hidden !== true) {
           await run('insert into public.manager_to_house (f_manager_aid, f_house_aid) values ($1, $2)', [session.managerId, created.row.house_aid]);
         }
         return created.row;

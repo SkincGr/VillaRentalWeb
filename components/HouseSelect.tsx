@@ -4,11 +4,12 @@ import { Building2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 /**
- * House picker of the financial analyses: always one house, never "all".
+ * House picker of the financial analyses: one house, or "all" on the pages that ask for it (allowAll).
  * It shares its value with the house picker of the top bar.
  */
-export default function HouseSelect({ houses }: { houses: { house_aid: number; house_name: string }[] }) {
-  const { financeHouseId, setSelectedHouseId, theme } = useAuth();
+export default function HouseSelect({ houses, allowAll = false }: { houses: { house_aid: number; house_name: string }[]; allowAll?: boolean }) {
+  const { financeHouseId, selectedHouseId, setSelectedHouseId, theme } = useAuth();
+  const showAll = allowAll && houses.length > 1;
   const isDark = theme === 'dark';
 
   if (houses.length === 0) return null;
@@ -19,11 +20,14 @@ export default function HouseSelect({ houses }: { houses: { house_aid: number; h
     }`}>
       <Building2 className="w-3.5 h-3.5 text-violet-400" />
       <select
-        value={financeHouseId ?? ''}
-        onChange={(e) => setSelectedHouseId(Number(e.target.value))}
+        value={showAll && selectedHouseId === 'ALL' ? 'ALL' : (financeHouseId ?? '')}
+        onChange={(e) => setSelectedHouseId(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
         aria-label="Επιλογή Σπιτιού"
         className="bg-transparent outline-none cursor-pointer pr-2 font-bold"
       >
+        {showAll && (
+          <option value="ALL" className={isDark ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}>Όλα τα Σπίτια</option>
+        )}
         {houses.map(h => (
           <option key={h.house_aid} value={h.house_aid} className={isDark ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}>
             {h.house_name?.trim()}

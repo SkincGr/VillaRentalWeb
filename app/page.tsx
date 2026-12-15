@@ -215,7 +215,7 @@ function computePeriodFinancials(
 }
 
 export default function ReservationsPage() {
-  const { user, role, ownerId, selectedHouseId: globalSelectedHouseId, assignedHouseIds, theme } = useAuth();
+  const { user, role, ownerId, selectedHouseId: globalSelectedHouseId, setSelectedHouseId: setGlobalSelectedHouseId, assignedHouseIds, theme } = useAuth();
   
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [houses, setHouses] = useState<House[]>([]);
@@ -414,10 +414,22 @@ export default function ReservationsPage() {
 
   // Default year per house: current year, or next year if that house has no pending reservations.
   // Re-applied when the house filter changes (not on every data refresh).
+  // The year and the house only change when the user picks something else: the year the user chose is
+  // remembered for the session, and the default year is applied once, when the first data arrives.
   const appliedYearKey = useRef<string | null>(null);
+  const yearChosen = useRef(false);
   useEffect(() => {
-    if (reservations.length === 0) return;
-    const key = String(selectedHouseId);
+    try {
+      const stored = sessionStorage.getItem('vr_res_year');
+      if (stored) {
+        yearChosen.current = true;
+        setSelectedYear(stored);
+      }
+    } catch { /* storage unavailable: keep the default */ }
+  }, []);
+  useEffect(() => {
+    if (reservations.length === 0 || yearChosen.current) return;
+    const key = 'done';
     if (appliedYearKey.current === key) return;
     appliedYearKey.current = key;
     const year = getDefaultDisplayYear(reservations, (houseId) => {
@@ -798,6 +810,17 @@ export default function ReservationsPage() {
   const reportExpenses = useWeeklyCosts ? estimatedExpenses : registeredExpenses;
   const reportFinalAmount = reportFinancials.netIncomeAfterTax - reportExpenses;
 
+  // What each owner of the house gets: their share of (net income before tax - expenses), minus their own tax
+  const reportOwnerShares = houseOwners
+    .filter(ho => Number(ho.f_house_aid) === Number(reportHouseId))
+    .map(ho => {
+      const part = Number(ho.house_part) || 0;
+      const beforeTax = (reportFinancials.totalNetFee - reportExpenses) * part / 100;
+      const tax = reportFinancials.ownerTaxes.find(o => o.ownerId === Number(ho.f_owner_aid))?.tax ?? 0;
+      return { id: Number(ho.f_owner_aid), name: ho.owner_name?.trim() || `Ιδιοκτήτης ${ho.f_owner_aid}`, part, beforeTax, tax, final: beforeTax - tax };
+    });
+  const reportOwnerPartTotal = reportOwnerShares.reduce((sum, o) => sum + o.part, 0);
+
   // Downloads the Excel chosen in the Export popup (the server only ever returns the user's own houses)
   const runExport = async () => {
     setExporting(true);
@@ -867,7 +890,11 @@ export default function ReservationsPage() {
               <span className={`text-[11px] sm:text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Έτος</span>
               <select
                 value={selectedYear}
-                onChange={(e) => setSelectedYear(e.target.value)}
+                onChange={(e) => {
+                  setSelectedYear(e.target.value);
+                  yearChosen.current = true;
+                  try { sessionStorage.setItem('vr_res_year', e.target.value); } catch { /* ignore */ }
+                }}
                 className={`px-2.5 py-1 rounded-xl border text-xs sm:text-sm font-bold focus:outline-none cursor-pointer ${
                   isDark 
                     ? 'bg-slate-950 border-slate-700 text-white' 
@@ -885,7 +912,11 @@ export default function ReservationsPage() {
               <span className={`text-[11px] sm:text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Σπίτι</span>
               <select
                 value={selectedHouseId}
-                onChange={(e) => setSelectedHouseId(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                onChange={(e) => {
+                  const next = e.target.value === 'ALL' ? 'ALL' : Number(e.target.value);
+                  setSelectedHouseId(next);
+                  setGlobalSelectedHouseId(next);
+                }}
                 className={`px-2.5 py-1 rounded-xl border text-xs sm:text-sm font-bold focus:outline-none cursor-pointer max-w-[130px] sm:max-w-none truncate ${
                   isDark 
                     ? 'bg-slate-950 border-slate-700 text-sky-400' 
@@ -1127,6 +1158,11 @@ export default function ReservationsPage() {
                 {/* Line 1 (Top Row): Customer Name (Nationality) [Left] ── Month Year Badge [Right] */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
+                    {houses.length > 1 && selectedHouseId === 'ALL' && (
+                      <div className="mb-0.5 text-[11px] font-bold uppercase tracking-wide text-sky-400 truncate">
+                        {houses.find(h => h.house_aid === res.f_house_aid)?.house_name?.trim() || `House #${res.f_house_aid}`}
+                      </div>
+                    )}
                     <h3 className={`text-sm sm:text-base font-extrabold tracking-tight flex items-center gap-1.5 flex-wrap ${
                       res.canceled 
                         ? 'line-through text-rose-500' 
@@ -2235,6 +2271,31 @@ export default function ReservationsPage() {
                   </span>
                 </div>
               </div>
+
+              {reportOwnerShares.length > 1 && (
+                <div className={`p-4 rounded-xl border space-y-2.5 ${isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                  <div className="font-bold text-slate-400">Τελικό ποσό ανά ιδιοκτήτη</div>
+                  {reportOwnerShares.map(o => (
+                    <div key={o.id} className="space-y-0.5">
+                      <div className="flex items-center justify-between font-semibold">
+                        <span>{o.name} <span className="text-slate-400 text-[11px]">({o.part.toLocaleString('el-GR', { maximumFractionDigits: 2 })}%)</span></span>
+                        <span className={`font-black text-sm ${o.final >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          €{o.final.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-400">
+                        <span>Πριν τον φόρο: €{o.beforeTax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}</span>
+                        <span className="text-rose-400">φόρος €{o.tax.toLocaleString('el-GR', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                    </div>
+                  ))}
+                  {Math.abs(reportOwnerPartTotal - 100) > 0.01 && (
+                    <p className="text-amber-400 text-[11px] font-semibold">
+                      Τα ποσοστά των ιδιοκτητών δεν αθροίζουν 100% ({reportOwnerPartTotal.toLocaleString('el-GR', { maximumFractionDigits: 2 })}%).
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 space-y-1.5">
                 <div className="flex items-center justify-between font-bold text-sm">

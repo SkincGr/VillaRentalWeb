@@ -32,11 +32,15 @@ const mobileNavItems = [
 
 const FINANCE_PAGES = ['/income-projection', '/company-comparison', '/analytics', '/yearly-summary'];
 
+// These pages have their own house picker (or need none), so the one of the top bar is not shown there
+const OWN_HOUSE_PICKER_PAGES = ['/calendar', '/', '/expenses', '/master-data', '/analytics', '/yearly-summary'];
+
 export default function Header() {
   const pathname = usePathname();
   const { user, role, isAdmin, selectedHouseId, setSelectedHouseId, assignedHouseIds, financeHouseId, theme, toggleTheme, logout } = useAuth();
   // Financial analyses are always about one house, so "all houses" is not offered there
   const onFinancePage = FINANCE_PAGES.includes(pathname);
+  const showHousePicker = !OWN_HOUSE_PICKER_PAGES.includes(pathname);
   const [houses, setHouses] = useState<House[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -89,7 +93,7 @@ export default function Header() {
           </button>
 
           {/* House Filter Dropdown */}
-          <div className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+          {showHousePicker && <div className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold ${
             isDark 
               ? 'bg-slate-900 border-slate-800 text-slate-200' 
               : 'bg-slate-100 border-slate-200 text-slate-800'
@@ -112,7 +116,7 @@ export default function Header() {
                 </option>
               ))}
             </select>
-          </div>
+          </div>}
         </div>
 
         {/* Right Controls */}

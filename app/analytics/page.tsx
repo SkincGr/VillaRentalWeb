@@ -51,7 +51,7 @@ function fmt(n: number) {
 }
 
 export default function AnalyticsPage() {
-  const { theme, financeHouseId, setSelectedHouseId } = useAuth();
+  const { theme, financeHouseId, selectedHouseId, setSelectedHouseId } = useAuth();
   const isDark = theme === 'dark';
 
   const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -63,6 +63,8 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
 
   const [selectedYear, setSelectedYear] = useState<string>('all');
+  // "All houses": the figures of every house together (needs more than one house)
+  const allHouses = selectedHouseId === 'ALL' && houses.length > 1;
 
   useEffect(() => {
     fetchData();
@@ -120,13 +122,13 @@ export default function AnalyticsPage() {
         const y = new Date(r.start_date).getFullYear().toString();
         if (y !== selectedYear) return false;
       }
-      if (r.f_house_aid !== financeHouseId) return false;
+      if (!allHouses && r.f_house_aid !== financeHouseId) return false;
       return true;
     });
 
     const expList = expenses.filter(e => {
       if (!e.dateis) return false;
-      if (e.f_house_aid !== financeHouseId) return false;
+      if (!allHouses && e.f_house_aid !== financeHouseId) return false;
       if (selectedYear !== 'all') {
         const y = e.dateis.split('T')[0].split('-')[0];
         if (y !== selectedYear) return false;
@@ -135,7 +137,7 @@ export default function AnalyticsPage() {
     });
 
     return { resList, expList };
-  }, [reservations, expenses, selectedYear, financeHouseId]);
+  }, [reservations, expenses, selectedYear, financeHouseId, allHouses]);
 
   // Comprehensive Financial Metrics
   const financials = useMemo(() => {
@@ -184,16 +186,22 @@ export default function AnalyticsPage() {
     const targetYear = selectedYear !== 'all' ? Number(selectedYear) : new Date().getFullYear();
     const discountPct = getTaxDiscountPercentage(taxKlimaka, targetYear);
     // Tax is progressive per income year, so every year uses its own scale
-    const taxableByYear = new Map<number, number>();
+    const taxableByYear = new Map<number, Map<number | null, number>>();
     resList.forEach(r => {
       if (!isPlatformTaxable(r.platforms)) return;
       const y = new Date(r.start_date).getFullYear();
-      taxableByYear.set(y, (taxableByYear.get(y) || 0) + Number(r.fee || 0));
+      const byHouse = taxableByYear.get(y) ?? new Map<number | null, number>();
+      const houseKey = r.f_house_aid ?? null;
+      byHouse.set(houseKey, (byHouse.get(houseKey) || 0) + Number(r.fee || 0));
+      taxableByYear.set(y, byHouse);
     });
     const tax = Array.from(taxableByYear).reduce(
-      // each owner of the house is taxed on their own part
-      (sum, [y, amount]) =>
-        sum + calculateOwnersTax([{ houseId: financeHouseId, amount }], houseOwners, taxItems, taxKlimaka, y).total,
+      // each owner is taxed on their own part (and on the sum of all their houses)
+      (sum, [y, byHouse]) =>
+        sum + calculateOwnersTax(
+          Array.from(byHouse, ([houseId, amount]) => ({ houseId, amount })),
+          houseOwners, taxItems, taxKlimaka, y
+        ).total,
       0
     );
     const netCleanProfit = netBeforeTaxExp - totalExpenses - tax;
@@ -220,7 +228,7 @@ export default function AnalyticsPage() {
       adr,
       avgStay
     };
-  }, [filteredData, taxItems, taxKlimaka, houseOwners, financeHouseId, selectedYear]);
+  }, [filteredData, taxItems, taxKlimaka, houseOwners, selectedYear]);
 
   // Platform Breakdown
   const platformStats = useMemo(() => {
@@ -331,11 +339,12 @@ export default function AnalyticsPage() {
             <div className="flex items-center gap-1.5 bg-slate-800/80 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs font-semibold">
               <Building2 className="w-3.5 h-3.5 text-violet-400" />
               <select
-                value={financeHouseId ?? ''}
-                onChange={(e) => setSelectedHouseId(Number(e.target.value))}
+                value={allHouses ? 'ALL' : (financeHouseId ?? '')}
+                onChange={(e) => setSelectedHouseId(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
                 aria-label="Επιλογή Σπιτιού"
                 className="bg-transparent text-slate-200 outline-none cursor-pointer pr-2 font-bold"
               >
+                {houses.length > 1 && <option value="ALL" className="bg-slate-900 text-white">Όλα</option>}
                 {houses.map(h => (
                   <option key={h.house_aid} value={String(h.house_aid)} className="bg-slate-900 text-white">
                     {h.house_name}

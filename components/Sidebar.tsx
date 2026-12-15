@@ -28,8 +28,8 @@ const navItems = [
   { name: 'Αναλυτικά', href: '/analytics', icon: BarChart3 },
   { name: 'Ανά Έτος', href: '/yearly-summary', icon: CalendarRange },
   { name: 'Προσομοίωση', href: '/income-projection', icon: Calculator },
-  { name: 'Ιδιώτης / Εταιρεία', href: '/company-comparison', icon: Scale },
   { name: 'Ηλεκτρικό Ρεύμα', href: '/electricity', icon: Zap },
+  { name: 'Ιδιώτης vs Εταιρεία', href: '/company-comparison', icon: Scale },
 ];
 
 export default function Sidebar() {

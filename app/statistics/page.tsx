@@ -300,18 +300,24 @@ function SectionDivider({ icon: Icon, title, subtitle, color }: { icon: any; tit
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function StatisticsPage() {
-  const { theme, financeHouseId } = useAuth();
+  const { theme, financeHouseId, selectedHouseId: sharedHouseId, setSelectedHouseId } = useAuth();
   const isDark = theme === 'dark';
 
-  const [reservations, setReservations] = useState<RawReservation[]>([]);
+  const [rawReservations, setReservations] = useState<RawReservation[]>([]);
   const [expenses, setExpenses] = useState<RawExpense[]>([]);
   const [housePeriods, setHousePeriods] = useState<Record<number, HousePeriodEntry[]>>({});
   const [allHouses, setAllHouses] = useState<{ house_aid: number; house_name: string }[]>([]);
   const [loading, setLoading] = useState(true);
 
   // House analysis state
-  const [selectedHouseId, setSelectedHouseId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<'nationality' | 'monthly' | 'duration' | 'expenses'>('nationality');
+
+  // The shared house picker drives every tab: "all houses" (when there are several) or one house
+  const allScope = sharedHouseId === 'ALL' && allHouses.length > 1;
+  const reservations = useMemo(
+    () => (allScope ? rawReservations : rawReservations.filter(r => (r.houses?.house_aid ?? r.f_house_aid) === financeHouseId)),
+    [rawReservations, allScope, financeHouseId]
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -471,15 +477,34 @@ export default function StatisticsPage() {
 
   const houses = useMemo(() => houseAnalysis.map(h => h.house!), [houseAnalysis]);
 
-  // auto-select first house
-  useEffect(() => {
-    if (houses.length > 0 && selectedHouseId === null) setSelectedHouseId(houses[0].house_aid);
-  }, [houses, selectedHouseId]);
+  // The house of the analysis is the shared one (top bar / picker), else the first house that has data
+  const selectedHouseId: number | null =
+    houses.find(h => h.house_aid === financeHouseId)?.house_aid ?? houses[0]?.house_aid ?? null;
 
-  const selectedHouseData = useMemo(
-    () => houseAnalysis.find(h => h.house?.house_aid === selectedHouseId),
-    [houseAnalysis, selectedHouseId]
-  );
+  const selectedHouseData = useMemo(() => {
+    if (!allScope) return houseAnalysis.find(h => h.house?.house_aid === selectedHouseId);
+    // all houses together: the months and years of every house, summed
+    const years = Array.from(new Set(houseAnalysis.flatMap(h => h.years))).sort((a, b) => a - b);
+    const allowedMonths = Array.from(new Set(houseAnalysis.flatMap(h => h.allowedMonths))).sort((a, b) => a - b);
+    const byYearMonth: Record<string, Record<number, { days: number; bookings: number }>> = {};
+    const totalByMonth: Record<number, { days: number; bookings: number }> = {};
+    for (const m of allowedMonths) totalByMonth[m] = { days: 0, bookings: 0 };
+    for (const yr of years) {
+      byYearMonth[String(yr)] = {};
+      for (const m of allowedMonths) byYearMonth[String(yr)][m] = { days: 0, bookings: 0 };
+    }
+    for (const h of houseAnalysis) {
+      for (const [yr, months] of Object.entries(h.byYearMonth)) {
+        for (const [m, d] of Object.entries(months)) {
+          byYearMonth[yr][Number(m)].days += d.days;
+          byYearMonth[yr][Number(m)].bookings += d.bookings;
+          totalByMonth[Number(m)].days += d.days;
+          totalByMonth[Number(m)].bookings += d.bookings;
+        }
+      }
+    }
+    return { house: undefined, allowedMonths, periodsByYear: {} as Record<number, HousePeriodEntry>, years, byYearMonth, totalByMonth };
+  }, [houseAnalysis, selectedHouseId, allScope]);
 
   // Build chart data for selected house
   const houseChartData = useMemo(() => {
@@ -539,7 +564,7 @@ export default function StatisticsPage() {
 
     for (const exp of expenses) {
       if (!exp.dateis) continue;
-      if (exp.f_house_aid !== financeHouseId) continue;   // expenses are shown for one house
+      if (!allScope && exp.f_house_aid !== financeHouseId) continue;
       const yr = getYear(exp.dateis);
       if (isNaN(yr)) continue;
       const catName = exp.expcategory?.expcategory || 'Χωρίς κατηγορία';
@@ -564,7 +589,7 @@ export default function StatisticsPage() {
       totalAllExpenses: grandTotal,
       expCategoryTotals: catTotalsMap,
     };
-  }, [expenses, financeHouseId]);
+  }, [expenses, financeHouseId, allScope]);
 
   return (
     <div className={`h-full flex flex-col max-w-7xl mx-auto w-full overflow-hidden space-y-4 ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
@@ -755,10 +780,20 @@ export default function StatisticsPage() {
               {/* House Tabs */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap gap-2">
-                  {houses.map(h => (
+                  {allHouses.length > 1 && (
+                    <button onClick={() => setSelectedHouseId('ALL')}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        allScope
+                          ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
+                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
+                      }`}>
+                      Όλα
+                    </button>
+                  )}
+                  {allHouses.map(h => (
                     <button key={h.house_aid} onClick={() => setSelectedHouseId(h.house_aid)}
                       className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        selectedHouseId === h.house_aid
+                        !allScope && financeHouseId === h.house_aid
                           ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
                           : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
                       }`}>
@@ -772,7 +807,7 @@ export default function StatisticsPage() {
               </div>
 
               {/* Info about rental period */}
-              {selectedHouseData && (
+              {selectedHouseData && !allScope && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                   <span>📅 Περίοδος ενοικίασης από House to Periods:</span>
                   {selectedHouseData.years.map(year => {
@@ -984,7 +1019,7 @@ export default function StatisticsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <HouseSelect houses={allHouses} />
+                      <HouseSelect houses={allHouses} allowAll />
                       <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-bold text-emerald-300">
                         Σύνολο: €{totalAllExpenses.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                       </div>

@@ -62,7 +62,7 @@ const MONTH_NAMES = [
 ];
 
 export default function ExpensesPage() {
-  const { theme, selectedHouseId } = useAuth();
+  const { theme, selectedHouseId, setSelectedHouseId } = useAuth();
   const isDark = theme === 'dark';
 
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -303,6 +303,20 @@ export default function ExpensesPage() {
           >
             {availableYears.length === 0 && <option value={selectedYear}>{selectedYear}</option>}
             {availableYears.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+
+          {/* House */}
+          <select
+            value={selectedHouseId}
+            onChange={e => setSelectedHouseId(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-bold focus:outline-none cursor-pointer max-w-[160px] ${
+              isDark ? 'bg-slate-950 border-slate-700 text-sky-400' : 'bg-white border-slate-300 text-indigo-600 shadow-sm'
+            }`}
+          >
+            <option value="ALL">Όλα</option>
+            {houses.map(h => (
+              <option key={h.house_aid} value={h.house_aid}>{h.house_name?.trim() || `Σπίτι #${h.house_aid}`}</option>
+            ))}
           </select>
 
           {/* Month */}
