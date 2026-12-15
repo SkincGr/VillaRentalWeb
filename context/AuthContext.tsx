@@ -114,7 +114,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/auth/me', { cache: 'no-store' });
+        // A server/network error (e.g. the database is briefly unreachable) is not a logout: retry a few times
+        let res = await fetch('/api/auth/me', { cache: 'no-store' });
+        for (let attempt = 0; attempt < 3 && res.status >= 500 && !cancelled; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          res = await fetch('/api/auth/me', { cache: 'no-store' });
+        }
         if (res.ok) {
           const session = toUserSession(await res.json());
           const houseIds = await fetchAssignedHouseIds(session);

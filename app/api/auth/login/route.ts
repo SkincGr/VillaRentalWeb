@@ -100,6 +100,12 @@ export async function POST(request: Request) {
     });
     return response;
   } catch (err) {
-    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
+    console.error('Login error:', err);
+    const code = (err as { code?: string })?.code;
+    const offline = code === 'ENOTFOUND' || code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || code === 'ECONNRESET' || code === 'EAI_AGAIN';
+    return NextResponse.json(
+      { error: offline ? 'Δεν υπάρχει σύνδεση με τη βάση δεδομένων (έλεγξε το internet) και δοκίμασε ξανά.' : errorMessage(err) },
+      { status: 500 }
+    );
   }
 }

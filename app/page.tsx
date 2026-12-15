@@ -286,6 +286,16 @@ export default function ReservationsPage() {
   // Autocomplete dropdown state
   const [showCustomerDropdown, setShowCustomerDropdown] = useState<boolean>(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  // Width of the button group of line 2, so the "+ Νέα Κράτηση" group above starts at the same left edge
+  const line2ButtonsRef = useRef<HTMLDivElement>(null);
+  const [buttonsWidth, setButtonsWidth] = useState(0);
+  useEffect(() => {
+    const el = line2ButtonsRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setButtonsWidth(Math.ceil(el.getBoundingClientRect().width)));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const searchParams = useSearchParams();
   const editIdParam = searchParams.get('edit');
@@ -719,8 +729,14 @@ export default function ReservationsPage() {
     })
     .sort((a, b) => (a.start_date || '').localeCompare(b.start_date || ''));
 
-  const listTotalCount = filteredReservations.length;
-  const listCancelledCount = filteredReservations.filter(r => r.canceled).length;
+  // Always the active (not cancelled) reservations, whether or not "Hide Cancelled" is on
+  const listTotalCount = baseYearAndHouseReservations.filter(
+    r => !r.canceled && !(onlyCurrent && isReservationExpired(r.end_date))
+  ).length;
+  // Counted with the other filters but not with "Hide Cancelled", so the number stays visible while they are hidden
+  const listCancelledCount = baseYearAndHouseReservations.filter(
+    r => r.canceled && !(onlyCurrent && isReservationExpired(r.end_date))
+  ).length;
 
   const actualFinancials = computePeriodFinancials(
     baseYearAndHouseReservations, 
@@ -868,15 +884,69 @@ export default function ReservationsPage() {
 
           {/* Right Controls: Desktop vs Mobile */}
           <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-            {/* Desktop-only: "+ Νέα Κράτηση" Button */}
+            {/* Desktop-only: "+ Νέα Κράτηση" then "Οικονομικά"; the group starts where the "Όλα" button of line 2 starts */}
+            <div
+              className="hidden sm:flex items-center justify-start gap-3 shrink-0"
+              style={buttonsWidth ? { width: buttonsWidth } : undefined}
+            >
+              <button
+                type="button"
+                onClick={handleOpenCreateReservation}
+                className="flex items-center justify-center px-3.5 py-1.5 rounded-xl text-xs font-black bg-emerald-500 hover:bg-emerald-400 text-white shadow-md shadow-emerald-500/25 transition-all cursor-pointer ring-2 ring-emerald-400/40 hover:scale-105 active:scale-95 shrink-0"
+              >
+                <span>+ Νέα Κράτηση</span>
+              </button>
+              <button
+                type="button"
+                onClick={openFinancialModal}
+                className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer shadow-sm active:scale-95 shrink-0"
+                title="Αναλυτικά Οικονομικά Στοιχεία & Φόρος"
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Οικονομικά</span>
+              </button>
+            </div>
+
+            {/* Mobile-only: Financial Summary Button placed in Top Row */}
             <button
               type="button"
-              onClick={handleOpenCreateReservation}
-              className="hidden sm:flex items-center justify-center px-3.5 py-1.5 rounded-xl text-xs font-black bg-emerald-500 hover:bg-emerald-400 text-white shadow-md shadow-emerald-500/25 transition-all cursor-pointer ring-2 ring-emerald-400/40 hover:scale-105 active:scale-95 shrink-0"
+              onClick={openFinancialModal}
+              className="sm:hidden flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer shadow-sm active:scale-95"
+              title="Αναλυτικά Οικονομικά Στοιχεία & Φόρος"
             >
-              <span>+ Νέα Κράτηση</span>
+              <BarChart3 className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Οικονομικά</span>
             </button>
+          </div>
+        </div>
 
+        {/* Line 2: Counters & Summary */}
+        <div className={`pt-2 border-t text-xs font-semibold flex items-center justify-between gap-2 ${
+          isDark ? 'border-slate-800 text-slate-400' : 'border-sky-200/80 text-sky-900'
+        }`}>
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+            <div>
+              <span>Κρατήσεις: </span>
+              <span className="font-bold text-sky-500">{listTotalCount}</span>
+              {listCancelledCount > 0 && (
+                <span className="ml-1 font-bold text-rose-500" title="Ακυρώσεις">({listCancelledCount})</span>
+              )}
+            </div>
+
+            <span className="hidden sm:inline">•</span>
+
+            <div>
+              <span>Έσοδα: </span>
+              <span className="font-extrabold text-emerald-400">
+                €{Math.round(actualFinancials.netIncomeAfterTax).toLocaleString('el-GR', { maximumFractionDigits: 0 })}
+              </span>
+              <span className="ml-1 text-rose-400 font-semibold text-[11px]">
+                (φόρος €{Math.round(actualFinancials.tax).toLocaleString('el-GR', { maximumFractionDigits: 0 })})
+              </span>
+            </div>
+          </div>
+
+          <div ref={line2ButtonsRef} className="flex flex-wrap items-center justify-end gap-2 ml-auto">
             {/* Toggle Όλα / Τρέχοντα (Visible on all screens) */}
             <button
               type="button"
@@ -909,62 +979,6 @@ export default function ReservationsPage() {
               <Ban className="w-3.5 h-3.5" />
               <span>{hideCancelled ? 'Show Cancelled' : 'Hide Cancelled'}</span>
             </button>
-
-            {/* Mobile-only: Financial Summary Button placed in Top Row */}
-            <button
-              type="button"
-              onClick={openFinancialModal}
-              className="sm:hidden flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer shadow-sm active:scale-95"
-              title="Αναλυτικά Οικονομικά Στοιχεία & Φόρος"
-            >
-              <BarChart3 className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Οικονομικά</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Line 2: Counters & Summary */}
-        <div className={`pt-2 border-t text-xs font-semibold flex items-center justify-between gap-2 ${
-          isDark ? 'border-slate-800 text-slate-400' : 'border-sky-200/80 text-sky-900'
-        }`}>
-          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-            <div>
-              <span>Κρατήσεις: </span>
-              <span className="font-bold text-sky-500">{listTotalCount}</span>
-            </div>
-
-            <span className="hidden sm:inline">•</span>
-
-            <div>
-              <span>Έσοδα: </span>
-              <span className="font-extrabold text-emerald-400">
-                €{Math.round(actualFinancials.netIncomeAfterTax).toLocaleString('el-GR', { maximumFractionDigits: 0 })}
-              </span>
-              <span className="ml-1 text-rose-400 font-semibold text-[11px]">
-                (φόρος €{Math.round(actualFinancials.tax).toLocaleString('el-GR', { maximumFractionDigits: 0 })})
-              </span>
-            </div>
-
-            {/* Desktop-only: Financial Summary Button in Line 2 */}
-            <span className="hidden sm:inline">•</span>
-            <button
-              type="button"
-              onClick={openFinancialModal}
-              className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer shadow-sm active:scale-95"
-              title="Αναλυτικά Οικονομικά Στοιχεία & Φόρος"
-            >
-              <BarChart3 className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Οικονομικά</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-3 ml-auto">
-            {listCancelledCount > 0 && (
-              <div className="flex items-center gap-1 text-rose-500 text-[11px]">
-                <Ban className="w-3 h-3" />
-                <span>{listCancelledCount} ακυρώσεις</span>
-              </div>
-            )}
 
             {/* Excel: export (unique reservation id first) and import of new reservations */}
             <div className="relative">
