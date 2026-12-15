@@ -224,6 +224,9 @@ export default function ReservationsPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   // Registered expenses (already limited by the server to the houses of this user)
   const [expenses, setExpenses] = useState<{ f_house_aid: number | null; dateis: string | null; expense: number }[]>([]);
+  // Weekly running costs per house (the ones of the Income Projection page) and which expense source the report uses
+  const [weeklyCosts, setWeeklyCosts] = useState<{ house_aid: number; cleaning: number; housekeeper: number; laundry: number; electricity: number }[]>([]);
+  const [useWeeklyCosts, setUseWeeklyCosts] = useState(false);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
   const [houseOwners, setHouseOwners] = useState<HouseOwnerRow[]>([]);
@@ -381,6 +384,16 @@ export default function ReservationsPage() {
       }
     } catch (err) {
       console.error('Expenses fetch error:', err);
+    }
+
+    try {
+      const costRes = await fetch(`/api/house-costs?t=${Date.now()}`, { cache: 'no-store' });
+      if (costRes.ok) {
+        const costJson = await costRes.json();
+        setWeeklyCosts(costJson.costs || []);
+      }
+    } catch (err) {
+      console.error('House costs fetch error:', err);
     }
   }
 
@@ -773,9 +786,16 @@ export default function ReservationsPage() {
   const reportCancellationLoss = Math.max(0, reportPotential.netIncomeAfterTax - reportFinancials.netIncomeAfterTax);
 
   // Expenses registered for that house in the shown year, and what is left of the net income
-  const reportExpenses = expenses
+  const registeredExpenses = expenses
     .filter(e => e.f_house_aid === reportHouseId && (e.dateis || '').slice(0, 4) === selectedYear)
     .reduce((sum, e) => sum + Number(e.expense || 0), 0);
+  // Alternative: the weekly running costs of the house (Income Projection) for the rented days of the year
+  const houseWeeklyCost = (() => {
+    const c = weeklyCosts.find(w => w.house_aid === reportHouseId);
+    return c ? Number(c.cleaning || 0) + Number(c.housekeeper || 0) + Number(c.laundry || 0) + Number(c.electricity || 0) : 0;
+  })();
+  const estimatedExpenses = (reportFinancials.totalDays / 7) * houseWeeklyCost;
+  const reportExpenses = useWeeklyCosts ? estimatedExpenses : registeredExpenses;
   const reportFinalAmount = reportFinancials.netIncomeAfterTax - reportExpenses;
 
   // Downloads the Excel chosen in the Export popup (the server only ever returns the user's own houses)
@@ -2025,6 +2045,19 @@ export default function ReservationsPage() {
                 </div>
               )}
 
+              <label
+                className="flex items-center gap-2 text-xs font-semibold text-slate-400 cursor-pointer select-none"
+                title="Επιλεγμένο: τα έξοδα υπολογίζονται από το εβδομαδιαίο κόστος του σπιτιού (Προσομοίωση) × ημέρες ενοικίασης. Αλλιώς: από τα καταχωρημένα έξοδα."
+              >
+                <input
+                  type="checkbox"
+                  checked={useWeeklyCosts}
+                  onChange={(e) => setUseWeeklyCosts(e.target.checked)}
+                  className="accent-orange-500"
+                />
+                <span>Εκτιμώμενα Έξοδα</span>
+              </label>
+
               <div className={`p-4 rounded-xl border space-y-2.5 ${isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 flex items-center gap-1.5 font-semibold">
@@ -2033,6 +2066,7 @@ export default function ReservationsPage() {
                   </span>
                   <span className="font-bold text-sm text-sky-400">{reportFinancials.activeCount}</span>
                 </div>
+
 
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 flex items-center gap-1.5 font-semibold">
@@ -2171,12 +2205,19 @@ export default function ReservationsPage() {
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Έξοδα:</span>
+                  <span className="text-slate-400">
+                    Έξοδα:
+                    <span className="ml-1 text-[10px] text-slate-500">
+                      {useWeeklyCosts
+                        ? `(${reportFinancials.totalDays} ημ. × €${houseWeeklyCost.toLocaleString('el-GR', { maximumFractionDigits: 2 })}/εβδ.)`
+                        : '(καταχωρημένα)'}
+                    </span>
+                  </span>
                   <span className="font-bold text-sm text-orange-400">
                     -€{reportExpenses.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
-                    {reportFinancials.netIncomeAfterTax > 0 && (
+                    {reportFinancials.totalFee > 0 && (
                       <span className="ml-1 text-slate-400 font-semibold text-[11px]">
-                        ({formatPercent((reportExpenses / reportFinancials.netIncomeAfterTax) * 100)})
+                        ({formatPercent((reportExpenses / reportFinancials.totalFee) * 100)})
                       </span>
                     )}
                   </span>
