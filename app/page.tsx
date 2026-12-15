@@ -1165,7 +1165,7 @@ export default function ReservationsPage() {
                     <button
                       type="button"
                       onClick={(e) => handleTogglePayed(res, e)}
-                      className={`sm:hidden flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer shrink-0 ${
+                      className={`sm:hidden flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer shrink-0 mt-2 ${
                         res.payed
                           ? 'bg-amber-500/20 border-amber-500/40 text-amber-400'
                           : isDark
