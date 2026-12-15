@@ -907,16 +907,6 @@ export default function ReservationsPage() {
               </button>
             </div>
 
-            {/* Mobile-only: Financial Summary icon on the year/house line */}
-            <button
-              type="button"
-              onClick={openFinancialModal}
-              className="sm:hidden flex items-center justify-center p-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer shadow-sm active:scale-95"
-              title="Οικονομικά"
-              aria-label="Οικονομικά"
-            >
-              <BarChart3 className="w-4 h-4 text-indigo-400" />
-            </button>
           </div>
         </div>
 
@@ -947,12 +937,23 @@ export default function ReservationsPage() {
 
           </div>
 
-          <div ref={line2ButtonsRef} className="hidden sm:flex flex-wrap items-center justify-end gap-2 ml-auto">
-            {/* Toggle Όλα / Τρέχοντα (Visible on all screens) */}
+          <div ref={line2ButtonsRef} className="flex flex-wrap items-center justify-start gap-2 sm:justify-end sm:ml-auto">
+            {/* Mobile-only: Financial Summary button on the third line */}
+            <button
+              type="button"
+              onClick={openFinancialModal}
+              className="sm:hidden flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer shadow-sm active:scale-95"
+              title="Αναλυτικά Οικονομικά Στοιχεία & Φόρος"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Οικονομικά</span>
+            </button>
+
+            {/* Toggle Όλα / Τρέχοντα (desktop only) */}
             <button
               type="button"
               onClick={() => setOnlyCurrent(!onlyCurrent)}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              className={`hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                 onlyCurrent
                   ? 'bg-gradient-to-r from-sky-500 to-indigo-600 text-white border-indigo-500 shadow-sm'
                   : isDark
@@ -964,11 +965,11 @@ export default function ReservationsPage() {
               <span>{onlyCurrent ? 'Τρέχοντα' : 'Όλα'}</span>
             </button>
 
-            {/* Toggle Hide Cancelled Button (Visible on all screens) */}
+            {/* Toggle Hide Cancelled Button (desktop only) */}
             <button
               type="button"
               onClick={() => setHideCancelled(!hideCancelled)}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              className={`hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                 hideCancelled
                   ? 'bg-rose-500 text-white border-rose-600 shadow-sm'
                   : isDark
@@ -1004,7 +1005,7 @@ export default function ReservationsPage() {
                   <div className="fixed inset-0 z-30" onClick={() => setShowExcelMenu(false)} />
                   <div
                     role="menu"
-                    className={`absolute right-0 top-full mt-1.5 z-40 min-w-[210px] rounded-xl border p-1 shadow-xl ${
+                    className={`absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 z-40 min-w-[210px] rounded-xl border p-1 shadow-xl ${
                       isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
                     }`}
                   >
