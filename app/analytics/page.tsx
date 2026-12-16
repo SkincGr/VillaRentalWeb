@@ -243,7 +243,8 @@ export default function AnalyticsPage() {
 
       const platComm = fee * platRate;
       const mgrComm = (fee - platComm) * mgrRate;
-      const net = fee - platComm - mgrComm;
+      const envFee = isPlatformTaxable(r.platforms) ? days * 15 : 0;
+      const net = fee - platComm - mgrComm - envFee;
 
       const curr = map.get(platName) || { count: 0, gross: 0, days: 0, net: 0 };
       map.set(platName, {

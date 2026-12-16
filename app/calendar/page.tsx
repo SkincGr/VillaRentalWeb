@@ -159,7 +159,7 @@ function computePeriodFinancials(
   const discountPct = getTaxDiscountPercentage(taxKlimakaList, targetYear);
   const effectiveTaxableAmount = discountPct > 0 ? taxableFee * (1 - discountPct / 100) : taxableFee;
   const tax = calculateProgressiveTax(taxableFee, taxItems, taxKlimakaList, targetYear);
-  const netIncomeAfterTax = totalNetFee - tax;
+  const netIncomeAfterTax = totalNetFee - perivalon - tax;
 
   return {
     activeCount,
@@ -239,7 +239,7 @@ export default function YearCalendarPage() {
 
   // Reference for current month card scrolling
   const currentMonthRef = useRef<HTMLDivElement | null>(null);
-  const appliedYearKey = useRef<number | null>(null);
+  const yearInitialized = useRef(false);
 
   const currentMonthIdx = new Date().getMonth();
   const currentYearNum = new Date().getFullYear();
@@ -261,9 +261,9 @@ export default function YearCalendarPage() {
         }
         setHouses(filteredHouses);
         
-        // Default to first specific house
+        // Keep the current house on a data refresh; default to the first one only if it isn't in the list
         if (filteredHouses.length > 0) {
-          setSelectedHouseId(filteredHouses[0].house_aid);
+          setSelectedHouseId(prev => filteredHouses.some((h: House) => h.house_aid === prev) ? prev : filteredHouses[0].house_aid);
         }
       }
       
@@ -316,13 +316,21 @@ export default function YearCalendarPage() {
     }
   }, [globalSelectedHouseId]);
 
-  // Default year per house: current year, or next year if that house has no pending reservations.
-  // Re-applied when the house changes (not on every data refresh).
+  // Default year on the first load only; after that it changes only when the user changes it
+  // (also kept when leaving the page and coming back)
   useEffect(() => {
-    if (reservations.length === 0 || appliedYearKey.current === selectedHouseId) return;
-    appliedYearKey.current = selectedHouseId;
-    setSelectedYear(getDefaultDisplayYear(reservations, (houseId) => houseId === selectedHouseId));
+    if (yearInitialized.current || reservations.length === 0) return;
+    yearInitialized.current = true;
+    let stored = 0;
+    try { stored = Number(sessionStorage.getItem('vr_cal_year')); } catch { /* ignore */ }
+    setSelectedYear(stored || getDefaultDisplayYear(reservations, (houseId) => houseId === selectedHouseId));
   }, [reservations, selectedHouseId]);
+
+  const changeYear = (delta: number) => {
+    const year = selectedYear + delta;
+    setSelectedYear(year);
+    try { sessionStorage.setItem('vr_cal_year', String(year)); } catch { /* ignore */ }
+  };
 
   // Scroll to current month when loading completes or year changes
   useEffect(() => {
@@ -472,7 +480,7 @@ export default function YearCalendarPage() {
             <div className="flex items-center gap-2 bg-black/20 px-3 py-1 rounded-xl border border-white/20 shadow-inner mx-auto sm:mx-0">
               <button
                 type="button"
-                onClick={() => setSelectedYear(prev => prev - 1)}
+                onClick={() => changeYear(-1)}
                 className="p-1 rounded-lg hover:bg-white/20 transition-all text-white cursor-pointer active:scale-95"
                 title="Προηγούμενο Έτος"
               >
@@ -485,7 +493,7 @@ export default function YearCalendarPage() {
 
               <button
                 type="button"
-                onClick={() => setSelectedYear(prev => prev + 1)}
+                onClick={() => changeYear(1)}
                 className="p-1 rounded-lg hover:bg-white/20 transition-all text-white cursor-pointer active:scale-95"
                 title="Επόμενο Έτος"
               >

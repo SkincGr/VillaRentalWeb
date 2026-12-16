@@ -192,7 +192,7 @@ function computePeriodFinancials(
     taxKlimakaList,
     targetYear
   );
-  const netIncomeAfterTax = totalNetFee - tax;
+  const netIncomeAfterTax = totalNetFee - perivalon - tax;
 
   return {
     activeCount,
@@ -815,7 +815,7 @@ export default function ReservationsPage() {
     .filter(ho => Number(ho.f_house_aid) === Number(reportHouseId))
     .map(ho => {
       const part = Number(ho.house_part) || 0;
-      const beforeTax = (reportFinancials.totalNetFee - reportExpenses) * part / 100;
+      const beforeTax = (reportFinancials.totalNetFee - reportFinancials.perivalon - reportExpenses) * part / 100;
       const tax = reportFinancials.ownerTaxes.find(o => o.ownerId === Number(ho.f_owner_aid))?.tax ?? 0;
       return { id: Number(ho.f_owner_aid), name: ho.owner_name?.trim() || `Ιδιοκτήτης ${ho.f_owner_aid}`, part, beforeTax, tax, final: beforeTax - tax };
     });
@@ -2181,6 +2181,13 @@ export default function ReservationsPage() {
                   <span className="text-slate-400">Income (Net Fee):</span>
                   <span className="font-extrabold text-sm text-emerald-400">
                     €{reportFinancials.totalNetFee.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">Περιβάλλον:</span>
+                  <span className="font-bold text-sm text-rose-400">
+                    -€{reportFinancials.perivalon.toLocaleString('el-GR', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
 

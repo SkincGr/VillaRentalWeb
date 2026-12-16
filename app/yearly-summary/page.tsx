@@ -121,7 +121,7 @@ function computeYearFinancials(
     taxKlimakaList,
     targetYear
   ).total;
-  const netIncomeAfterTax = totalNetFee - tax;
+  const netIncomeAfterTax = totalNetFee - perivalon - tax;
   const nonTaxableFee = totalFee - taxableFee;
 
   return {
@@ -146,6 +146,54 @@ function computeYearFinancials(
 }
 
 type YearFinancials = ReturnType<typeof computeYearFinancials>;
+
+/** The numbers of one row of the house / owner tables */
+interface Figures { count: number; days: number; fee: number; commission: number; env: number; expenses: number; tax: number; net: number }
+
+function figuresOf(fin: YearFinancials, expenses: number): Figures {
+  return {
+    count: fin.activeCount,
+    days: fin.totalDays,
+    fee: fin.totalFee,
+    commission: fin.totalPlatComm + fin.totalMgrComm,   // platform + manager (the environmental fee is its own column)
+    env: fin.perivalon,
+    expenses,
+    tax: fin.tax,
+    net: fin.netIncomeAfterTax - expenses,
+  };
+}
+
+const TABLE_HEAD = 'text-slate-400 font-semibold uppercase text-xs tracking-wider';
+const TABLE_COLUMNS: [string, string][] = [
+  ['#Ενοικιάσεις', 'text-center'], ['Μέρες', 'text-center'], ['Fee (€)', 'text-right'], ['Commission (€)', 'text-right'],
+  ['Περιβάλλον (€)', 'text-right'], ['Έξοδα (€)', 'text-right'], ['Φόρος (€)', 'text-right'], ['Net Income (€)', 'text-right'],
+];
+
+function FigureHeaders() {
+  return (
+    <>
+      {TABLE_COLUMNS.map(([label, align], i) => (
+        <th key={label} className={`bg-slate-900 ${align} ${i === TABLE_COLUMNS.length - 1 ? 'px-4' : 'px-3'} py-3 ${TABLE_HEAD}`}>{label}</th>
+      ))}
+    </>
+  );
+}
+
+function FigureCells({ f, bold = false, size = 'py-2.5' }: { f: Figures; bold?: boolean; size?: string }) {
+  const w = bold ? 'font-bold' : 'font-medium';
+  return (
+    <>
+      <td className={`px-3 ${size} text-center text-white ${w}`}>{f.count}</td>
+      <td className={`px-3 ${size} text-center text-white ${w}`}>{f.days}</td>
+      <td className={`px-3 ${size} text-right text-emerald-400 ${bold ? 'font-bold' : 'font-semibold'}`}>€{fmt(f.fee)}</td>
+      <td className={`px-3 ${size} text-right text-rose-400 ${w}`}>€{fmt(f.commission)}</td>
+      <td className={`px-3 ${size} text-right text-teal-400 ${w}`}>€{fmt(f.env)}</td>
+      <td className={`px-3 ${size} text-right text-orange-400 ${w}`}>€{fmt(f.expenses)}</td>
+      <td className={`px-3 ${size} text-right text-amber-400 ${w}`}>€{fmt(f.tax)}</td>
+      <td className={`px-4 ${size} text-right font-bold ${f.net >= 0 ? 'text-sky-400' : 'text-red-400'}`}>€{fmt(f.net)}</td>
+    </>
+  );
+}
 interface HouseYearRow { houseId: number; name: string; fin: YearFinancials; expenses: number }
 
 const SUM_KEYS = [
@@ -257,7 +305,7 @@ export default function YearlySummaryPage() {
       const taxByHouse = allocateTaxToHouses(taxableByHouse, houseOwners, taxItems, taxKlimaka, year);
       houseRows.forEach(h => {
         h.fin.tax = taxByHouse.get(h.houseId) || 0;
-        h.fin.netIncomeAfterTax = h.fin.totalNetFee - h.fin.tax;
+        h.fin.netIncomeAfterTax = h.fin.totalNetFee - h.fin.perivalon - h.fin.tax;
       });
 
       const fin = { ...computeYearFinancials([], taxItems, taxKlimaka, year, houseOwners) };
@@ -282,7 +330,7 @@ export default function YearlySummaryPage() {
           .reduce((sum, e) => sum + Number(e.expense || 0), 0),
       })).filter(h => h.fin.activeCount > 0 || h.expenses > 0);
 
-      const byOwner = new Map<number | null, { name: string; count: number; fee: number; expenses: number; commissions: number; netBeforeTax: number }>();
+      const byOwner = new Map<number | null, { name: string; count: number; days: number; fee: number; expenses: number; commissions: number; env: number; netBeforeTax: number }>();
       for (const h of perHouse) {
         const shares = houseOwners.filter(ho => Number(ho.f_house_aid) === h.houseId);
         const list = shares.length > 0
@@ -290,12 +338,14 @@ export default function YearlySummaryPage() {
           : [{ id: null as number | null, name: 'Χωρίς ιδιοκτήτη', part: 100 }];
         for (const o of list) {
           const f = o.part / 100;
-          const entry = byOwner.get(o.id) ?? { name: o.name, count: 0, fee: 0, expenses: 0, commissions: 0, netBeforeTax: 0 };
+          const entry = byOwner.get(o.id) ?? { name: o.name, count: 0, days: 0, fee: 0, expenses: 0, commissions: 0, env: 0, netBeforeTax: 0 };
           entry.count += h.fin.activeCount;
+          entry.days += h.fin.totalDays;
           entry.fee += h.fin.totalFee * f;
           entry.expenses += h.expenses * f;
-          entry.commissions += h.fin.totalCommissions * f;
-          entry.netBeforeTax += (h.fin.totalNetFee - h.expenses) * f;
+          entry.commissions += (h.fin.totalPlatComm + h.fin.totalMgrComm) * f;
+          entry.env += h.fin.perivalon * f;
+          entry.netBeforeTax += (h.fin.totalNetFee - h.fin.perivalon - h.expenses) * f;
           byOwner.set(o.id, entry);
         }
       }
@@ -304,9 +354,10 @@ export default function YearlySummaryPage() {
         perHouse.filter(h => h.fin.taxableFee > 0).map(h => ({ houseId: h.houseId, amount: h.fin.taxableFee })),
         houseOwners, taxItems, taxKlimaka, row.year
       ).owners;
-      const owners = Array.from(byOwner, ([id, e]) => ({
-        id, ...e, net: e.netBeforeTax - (ownerTax.find(t => t.ownerId === id)?.tax || 0),
-      })).sort((a, b) => a.name.localeCompare(b.name));
+      const owners = Array.from(byOwner, ([id, e]) => {
+        const tax = ownerTax.find(t => t.ownerId === id)?.tax || 0;
+        return { id, name: e.name, figures: { count: e.count, days: e.days, fee: e.fee, commission: e.commissions, env: e.env, expenses: e.expenses, tax, net: e.netBeforeTax - tax } as Figures };
+      }).sort((a, b) => a.name.localeCompare(b.name));
       return { year: row.year, owners, fin: row.fin, expenses: row.expenses };
     });
   }, [rows, allHouses, houses, financeHouseId, allReservations, allExpenses, taxItems, taxKlimaka, houseOwners]);
@@ -320,6 +371,8 @@ export default function YearlySummaryPage() {
     totalFee:          acc.totalFee          + r.fin.totalFee,
     nonTaxableFee:     acc.nonTaxableFee     + r.fin.nonTaxableFee,
     totalCommissions:  acc.totalCommissions  + r.fin.totalCommissions,
+    commission:        acc.commission        + r.fin.totalPlatComm + r.fin.totalMgrComm,
+    env:               acc.env               + r.fin.perivalon,
     expenses:          acc.expenses          + r.expenses,
     tax:               acc.tax               + r.fin.tax,
     netIncomeAfterTax: acc.netIncomeAfterTax + r.fin.netIncomeAfterTax - r.expenses,
@@ -327,7 +380,7 @@ export default function YearlySummaryPage() {
     activeCount: 0, nonTaxableCount: 0,
     totalDays: 0, nonTaxableDays: 0,
     totalFee: 0, nonTaxableFee: 0,
-    totalCommissions: 0, expenses: 0, tax: 0, netIncomeAfterTax: 0,
+    totalCommissions: 0, commission: 0, env: 0, expenses: 0, tax: 0, netIncomeAfterTax: 0,
   }), [rows]);
 
   // Chart Data: ascending chronological order (e.g. 2015 -> 2026)
@@ -477,67 +530,39 @@ export default function YearlySummaryPage() {
           <div className="p-12 text-center text-slate-400">Δεν βρέθηκαν δεδομένα.</div>
         ) : (
           allHouses ? (
-          <table className="w-full text-sm min-w-[800px]">
+          <table className="w-full text-sm min-w-[1000px]">
             <thead className="sticky top-0 z-10 bg-slate-900 shadow-md">
               <tr className="border-b-2 border-slate-800 bg-slate-900">
-                <th className="bg-slate-900 text-left px-4 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Έτος</th>
-                <th className="bg-slate-900 text-left px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Σπίτι</th>
-                <th className="bg-slate-900 text-center px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Κρατήσεις</th>
-                <th className="bg-slate-900 text-center px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Ημέρες</th>
-                <th className="bg-slate-900 text-right px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Έσοδα (€)</th>
-                <th className="bg-slate-900 text-right px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Έξοδα (€)</th>
-                <th className="bg-slate-900 text-right px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Commission (€)</th>
-                <th className="bg-slate-900 text-right px-4 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Net Income (€)</th>
+                <th className={`bg-slate-900 text-left px-4 py-3 ${TABLE_HEAD}`}>Έτος</th>
+                <th className={`bg-slate-900 text-left px-3 py-3 ${TABLE_HEAD}`}>Σπίτι</th>
+                <FigureHeaders />
               </tr>
             </thead>
             <tbody>
               {rows.map(row => (
                 <Fragment key={row.year}>
-                  {row.houseRows.map((h, idx) => {
-                    const net = h.fin.netIncomeAfterTax - h.expenses;
-                    return (
-                      <tr key={h.houseId} className={`hover:bg-slate-800/40 ${idx === 0 ? 'border-t-2 border-slate-700' : 'border-t border-slate-800/60'}`}>
-                        {idx === 0 && (
-                          <td rowSpan={row.houseRows.length + 1} className="px-4 py-3 align-top border-r border-slate-800/60">
-                            <span className="font-bold text-sky-400 text-base">{row.year}</span>
-                          </td>
-                        )}
-                        <td className="px-3 py-2.5 font-semibold text-white">{h.name}</td>
-                        <td className="px-3 py-2.5 text-center text-white">{h.fin.activeCount}</td>
-                        <td className="px-3 py-2.5 text-center text-white">{h.fin.totalDays}</td>
-                        <td className="px-3 py-2.5 text-right text-emerald-400 font-semibold">€{fmt(h.fin.totalFee)}</td>
-                        <td className="px-3 py-2.5 text-right text-orange-400 font-medium">€{fmt(h.expenses)}</td>
-                        <td className="px-3 py-2.5 text-right text-rose-400 font-medium">€{fmt(h.fin.totalCommissions)}</td>
-                        <td className={`px-4 py-2.5 text-right font-bold ${net >= 0 ? 'text-sky-400' : 'text-red-400'}`}>€{fmt(net)}</td>
-                      </tr>
-                    );
-                  })}
-                  {(() => {
-                    const net = row.fin.netIncomeAfterTax - row.expenses;
-                    return (
-                      <tr className="border-t border-slate-700 bg-slate-800/50">
-                        <td className="px-3 py-2.5 font-bold text-white text-xs uppercase tracking-wide">Σύνολο {row.year}</td>
-                        <td className="px-3 py-2.5 text-center font-bold text-white">{row.fin.activeCount}</td>
-                        <td className="px-3 py-2.5 text-center font-bold text-white">{row.fin.totalDays}</td>
-                        <td className="px-3 py-2.5 text-right font-bold text-emerald-400">€{fmt(row.fin.totalFee)}</td>
-                        <td className="px-3 py-2.5 text-right font-bold text-orange-400">€{fmt(row.expenses)}</td>
-                        <td className="px-3 py-2.5 text-right font-bold text-rose-400">€{fmt(row.fin.totalCommissions)}</td>
-                        <td className={`px-4 py-2.5 text-right font-bold ${net >= 0 ? 'text-sky-400' : 'text-red-400'}`}>€{fmt(net)}</td>
-                      </tr>
-                    );
-                  })()}
+                  {row.houseRows.map((h, idx) => (
+                    <tr key={h.houseId} className={`hover:bg-slate-800/40 ${idx === 0 ? 'border-t-2 border-slate-700' : 'border-t border-slate-800/60'}`}>
+                      {idx === 0 && (
+                        <td rowSpan={row.houseRows.length + 1} className="px-4 py-3 align-top border-r border-slate-800/60">
+                          <span className="font-bold text-sky-400 text-base">{row.year}</span>
+                        </td>
+                      )}
+                      <td className="px-3 py-2.5 font-semibold text-white">{h.name}</td>
+                      <FigureCells f={figuresOf(h.fin, h.expenses)} />
+                    </tr>
+                  ))}
+                  <tr className="border-t border-slate-700 bg-slate-800/50">
+                    <td className="px-3 py-2.5 font-bold text-white text-xs uppercase tracking-wide">Σύνολο {row.year}</td>
+                    <FigureCells f={figuresOf(row.fin, row.expenses)} bold />
+                  </tr>
                 </Fragment>
               ))}
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-slate-600 bg-slate-800/70">
                 <td colSpan={2} className="px-4 py-3.5 font-bold text-white text-xs uppercase tracking-wide">Γενικό Σύνολο</td>
-                <td className="px-3 py-3.5 text-center font-bold text-white">{totals.activeCount}</td>
-                <td className="px-3 py-3.5 text-center font-bold text-white">{totals.totalDays}</td>
-                <td className="px-3 py-3.5 text-right font-bold text-emerald-400">€{fmt(totals.totalFee)}</td>
-                <td className="px-3 py-3.5 text-right font-bold text-orange-400">€{fmt(totals.expenses)}</td>
-                <td className="px-3 py-3.5 text-right font-bold text-rose-400">€{fmt(totals.totalCommissions)}</td>
-                <td className={`px-4 py-3.5 text-right font-bold text-base ${totals.netIncomeAfterTax >= 0 ? 'text-sky-400' : 'text-red-400'}`}>€{fmt(totals.netIncomeAfterTax)}</td>
+                <FigureCells f={{ count: totals.activeCount, days: totals.totalDays, fee: totals.totalFee, commission: totals.commission, env: totals.env, expenses: totals.expenses, tax: totals.tax, net: totals.netIncomeAfterTax }} bold size="py-3.5" />
               </tr>
             </tfoot>
           </table>
@@ -678,16 +703,12 @@ export default function YearlySummaryPage() {
       {!loading && ownerRows.length > 0 && (
         <div className="glass-panel rounded-2xl border border-slate-800">
           <div className="px-4 pt-4 pb-2 text-sm font-bold text-white tracking-wide">Ανά Ιδιοκτήτη</div>
-          <table className="w-full text-sm min-w-[800px]">
+          <table className="w-full text-sm min-w-[1000px]">
             <thead className="bg-slate-900">
               <tr className="border-b-2 border-slate-800">
-                <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Έτος</th>
-                <th className="text-left px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Ιδιοκτήτης</th>
-                <th className="text-center px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Κρατήσεις</th>
-                <th className="text-right px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Έσοδα (€)</th>
-                <th className="text-right px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Έξοδα (€)</th>
-                <th className="text-right px-3 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Commission (€)</th>
-                <th className="text-right px-4 py-3 text-slate-400 font-semibold uppercase text-xs tracking-wider">Net Income (€)</th>
+                <th className={`bg-slate-900 text-left px-4 py-3 ${TABLE_HEAD}`}>Έτος</th>
+                <th className={`bg-slate-900 text-left px-3 py-3 ${TABLE_HEAD}`}>Ιδιοκτήτης</th>
+                <FigureHeaders />
               </tr>
             </thead>
             <tbody>
@@ -701,20 +722,12 @@ export default function YearlySummaryPage() {
                         </td>
                       )}
                       <td className="px-3 py-2.5 font-semibold text-white">{o.name}</td>
-                      <td className="px-3 py-2.5 text-center text-white">{o.count}</td>
-                      <td className="px-3 py-2.5 text-right text-emerald-400 font-semibold">€{fmt(o.fee)}</td>
-                      <td className="px-3 py-2.5 text-right text-orange-400 font-medium">€{fmt(o.expenses)}</td>
-                      <td className="px-3 py-2.5 text-right text-rose-400 font-medium">€{fmt(o.commissions)}</td>
-                      <td className={`px-4 py-2.5 text-right font-bold ${o.net >= 0 ? 'text-sky-400' : 'text-red-400'}`}>€{fmt(o.net)}</td>
+                      <FigureCells f={o.figures} />
                     </tr>
                   ))}
                   <tr className="border-t border-slate-700 bg-slate-800/50">
                     <td className="px-3 py-2.5 font-bold text-white text-xs uppercase tracking-wide">Σύνολο {row.year}</td>
-                    <td className="px-3 py-2.5 text-center font-bold text-white">{row.fin.activeCount}</td>
-                    <td className="px-3 py-2.5 text-right font-bold text-emerald-400">€{fmt(row.fin.totalFee)}</td>
-                    <td className="px-3 py-2.5 text-right font-bold text-orange-400">€{fmt(row.expenses)}</td>
-                    <td className="px-3 py-2.5 text-right font-bold text-rose-400">€{fmt(row.fin.totalCommissions)}</td>
-                    <td className={`px-4 py-2.5 text-right font-bold ${row.fin.netIncomeAfterTax - row.expenses >= 0 ? 'text-sky-400' : 'text-red-400'}`}>€{fmt(row.fin.netIncomeAfterTax - row.expenses)}</td>
+                    <FigureCells f={figuresOf(row.fin, row.expenses)} bold />
                   </tr>
                 </Fragment>
               ))}
@@ -722,11 +735,7 @@ export default function YearlySummaryPage() {
             <tfoot>
               <tr className="border-t-2 border-slate-600 bg-slate-800/70">
                 <td colSpan={2} className="px-4 py-3.5 font-bold text-white text-xs uppercase tracking-wide">Γενικό Σύνολο</td>
-                <td className="px-3 py-3.5 text-center font-bold text-white">{totals.activeCount}</td>
-                <td className="px-3 py-3.5 text-right font-bold text-emerald-400">€{fmt(totals.totalFee)}</td>
-                <td className="px-3 py-3.5 text-right font-bold text-orange-400">€{fmt(totals.expenses)}</td>
-                <td className="px-3 py-3.5 text-right font-bold text-rose-400">€{fmt(totals.totalCommissions)}</td>
-                <td className={`px-4 py-3.5 text-right font-bold text-base ${totals.netIncomeAfterTax >= 0 ? 'text-sky-400' : 'text-red-400'}`}>€{fmt(totals.netIncomeAfterTax)}</td>
+                <FigureCells f={{ count: totals.activeCount, days: totals.totalDays, fee: totals.totalFee, commission: totals.commission, env: totals.env, expenses: totals.expenses, tax: totals.tax, net: totals.netIncomeAfterTax }} bold size="py-3.5" />
               </tr>
             </tfoot>
           </table>

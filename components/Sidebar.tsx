@@ -16,13 +16,15 @@ import {
   PieChart,
   Calculator,
   Scale,
-  Zap
+  Zap,
+  MessageSquare
 } from 'lucide-react';
 
 const navItems = [
   { name: 'Ημερολόγιο', href: '/calendar', icon: Calendar },
   { name: 'Κρατήσεις', href: '/', icon: CalendarCheck },
   { name: 'Έξοδα', href: '/expenses', icon: Receipt },
+  { name: 'Επικοινωνία / Μηνύματα', href: '/messages', icon: MessageSquare },
   { name: 'Master Data', href: '/master-data', icon: Users },
   { name: 'Στατιστικά', href: '/statistics', icon: PieChart },
   { name: 'Αναλυτικά', href: '/analytics', icon: BarChart3 },
