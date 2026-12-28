@@ -88,7 +88,8 @@ function hasIncomingTurnover(currentRes: Reservation, allReservations: Reservati
 function calculateFinancials(
   rawFee: number | null | undefined,
   platformCommissionRate: number | null | undefined,
-  managerCommissionRate: number | null | undefined
+  managerCommissionRate: number | null | undefined,
+  commisDiscount: number | string | null | undefined = 0
 ) {
   const fee = Number(rawFee || 0);
   const platRate = Number(platformCommissionRate || 0);
@@ -96,7 +97,8 @@ function calculateFinancials(
 
   const platformCommission = fee * platRate;
   const remainingAfterPlatform = fee - platformCommission;
-  const managerCommission = remainingAfterPlatform * mgrRate;
+  // the commission discount (€) is taken off the manager's commission (never below 0)
+  const managerCommission = Math.max(0, remainingAfterPlatform * mgrRate - Number(commisDiscount || 0));
   const netFee = fee - platformCommission - managerCommission;
 
   return { fee, platformCommission, managerCommission, netFee };
@@ -147,7 +149,7 @@ function computePeriodFinancials(
       taxableDays += days;
     }
 
-    const { platformCommission, managerCommission, netFee } = calculateFinancials(res.fee, platRate, mgrRate);
+    const { platformCommission, managerCommission, netFee } = calculateFinancials(res.fee, platRate, mgrRate, res.commis_discount);
 
     totalPlatComm += platformCommission;
     totalMgrComm += managerCommission;
@@ -212,6 +214,8 @@ export default function YearCalendarPage() {
 
   // Selected reservation details popup
   const [activeResPopup, setActiveResPopup] = useState<Reservation | null>(null);
+  // On a check-out + check-in day the popup shows both reservations: their ids (check-out first)
+  const [turnoverIds, setTurnoverIds] = useState<number[]>([]);
 
   // Toggle cancellation for active popup reservation
   const handleToggleCancel = async (res: Reservation) => {
@@ -395,17 +399,25 @@ export default function YearCalendarPage() {
   // Weekday headers
   const weekDays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
-  // Helper to check if a specific date is booked by an active reservation
-  function getBookedReservationForDate(yearNum: number, monthIdx: number, dayNum: number): Reservation | undefined {
-    const target = new Date(Date.UTC(yearNum, monthIdx, dayNum));
+  // The reservation that SLEEPS in the house on that date (arrival day up to the day before the departure)
+  function getNightReservationForDate(yearNum: number, monthIdx: number, dayNum: number): Reservation | undefined {
+    const tStr = new Date(Date.UTC(yearNum, monthIdx, dayNum)).toISOString().split('T')[0];
 
     return activeYearReservations.find(res => {
       if (!res.start_date || !res.end_date) return false;
       const sStr = res.start_date.split('T')[0];
       const eStr = res.end_date.split('T')[0];
-      const tStr = target.toISOString().split('T')[0];
       return tStr >= sStr && tStr < eStr;
     });
+  }
+
+  // Marked on the calendar: the nights, plus the CHECK-OUT day of each reservation
+  function getBookedReservationForDate(yearNum: number, monthIdx: number, dayNum: number): Reservation | undefined {
+    const night = getNightReservationForDate(yearNum, monthIdx, dayNum);
+    if (night) return night;
+
+    const tStr = new Date(Date.UTC(yearNum, monthIdx, dayNum)).toISOString().split('T')[0];
+    return activeYearReservations.find(res => res.end_date && res.end_date.split('T')[0] === tStr);
   }
 
   // Helper to check if a day is a TURNOVER date (where one reservation ends and another starts)
@@ -418,6 +430,14 @@ export default function YearCalendarPage() {
     const hasCheckin = activeYearReservations.some(r => r.start_date && r.start_date.split('T')[0] === targetIsoStr);
 
     return hasCheckout && hasCheckin;
+  }
+
+  // The two reservations of a turnover day: the one leaving (check-out) and the one arriving (check-in)
+  function getTurnoverReservations(yearNum: number, monthIdx: number, dayNum: number): Reservation[] {
+    const tStr = `${yearNum}-${String(monthIdx + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+    const out = activeYearReservations.find(r => r.end_date && r.end_date.split('T')[0] === tStr);
+    const inc = activeYearReservations.find(r => r.start_date && r.start_date.split('T')[0] === tStr);
+    return out && inc ? [out, inc] : [];
   }
 
   // Helper to check if a date is OUTSIDE the house operating period
@@ -447,7 +467,7 @@ export default function YearCalendarPage() {
     const daysInMonth = new Date(yearNum, monthIdx + 1, 0).getDate();
     let count = 0;
     for (let d = 1; d <= daysInMonth; d++) {
-      if (getBookedReservationForDate(yearNum, monthIdx, d)) {
+      if (getNightReservationForDate(yearNum, monthIdx, d)) {   // the badge counts nights, not the check-out day
         count++;
       }
     }
@@ -671,7 +691,12 @@ export default function YearCalendarPage() {
                     return (
                       <div
                         key={`day-${monthIdx}-${dayNum}`}
-                        onClick={() => res && setActiveResPopup(res)}
+                        onClick={() => {
+                          if (!res) return;
+                          const pair = isTurnover ? getTurnoverReservations(selectedYear, monthIdx, dayNum) : [];
+                          setTurnoverIds(pair.map(r => r.reser_id));
+                          setActiveResPopup(pair.length === 2 ? pair[0] : res);
+                        }}
                         className={`h-7 rounded-lg text-xs font-extrabold flex items-center justify-center transition-all ${
                           isTurnover
                             ? 'bg-rose-600 text-white font-black cursor-pointer hover:scale-110 shadow-md shadow-rose-600/40 ring-2 ring-rose-400'
@@ -683,7 +708,12 @@ export default function YearCalendarPage() {
                         }`}
                         title={
                           isTurnover
-                            ? `⚠️ Ημέρα (CheckOut/CheckIn)`
+                            ? (() => {
+                                const [out, inc] = getTurnoverReservations(selectedYear, monthIdx, dayNum);
+                                return out && inc
+                                  ? `⚠️ CheckOut: ${out.customers?.name || '#' + out.reser_id} / CheckIn: ${inc.customers?.name || '#' + inc.reser_id}`
+                                  : '⚠️ Ημέρα (CheckOut/CheckIn)';
+                              })()
                             : res 
                               ? `${res.customers?.name || 'Booked'} (${res.platforms?.name || ''})` 
                               : isClosed 
@@ -708,7 +738,8 @@ export default function YearCalendarPage() {
         const { fee, platformCommission, managerCommission, netFee } = calculateFinancials(
           activeResPopup.fee,
           activeResPopup.platforms?.plat_commission || 0,
-          activeResPopup.platforms?.commission || 0
+          activeResPopup.platforms?.commission || 0,
+          activeResPopup.commis_discount
         );
         const natName = activeResPopup.customers?.nationality?.nationality || '';
         const isIncomingTurnover = hasIncomingTurnover(activeResPopup, reservations);
@@ -732,12 +763,38 @@ export default function YearCalendarPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveResPopup(null)}
+                  onClick={() => { setActiveResPopup(null); setTurnoverIds([]); }}
                   className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
+
+              {/* Check-out and check-in on the same day: both reservations, one tab each */}
+              {turnoverIds.length === 2 && (
+                <div className="grid grid-cols-2 gap-2">
+                  {turnoverIds.map((id, i) => {
+                    const r = reservations.find(x => x.reser_id === id);
+                    if (!r) return null;
+                    const active = activeResPopup.reser_id === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setActiveResPopup(r)}
+                        className={`px-3 py-2 rounded-xl border text-left text-xs cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-rose-600/20 border-rose-500 text-rose-300'
+                            : isDark ? 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-600' : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-400'
+                        }`}
+                      >
+                        <span className="block font-black uppercase tracking-wide">{i === 0 ? 'Check-out' : 'Check-in'}</span>
+                        <span className="block font-semibold truncate">{r.customers?.name || `#${r.reser_id}`}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               <div className="space-y-3.5 text-sm">
                 <div className={`p-3.5 rounded-xl border flex items-start gap-3 ${
@@ -865,7 +922,7 @@ export default function YearCalendarPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveResPopup(null)}
+                  onClick={() => { setActiveResPopup(null); setTurnoverIds([]); }}
                   className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700 text-xs font-bold transition-all cursor-pointer"
                 >
                   Κλείσιμο

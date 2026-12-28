@@ -93,6 +93,8 @@ export interface Reservation {
   payed?: boolean;
   reservation_day?: string;
   advanced_payment?: number;
+  estimated_cost?: number | string | null;
+  commis_discount?: number | string | null;
   rank?: number | null;
   customers?: Customer;
   platforms?: Platform;

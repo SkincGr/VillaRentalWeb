@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { insertRow, errorMessage } from '@/lib/db';
+import { ensureReservationEstimatedCostColumn } from '@/lib/schema';
 import { allowedHouseIds, customerInScope, forbidden, requireSession } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
@@ -21,6 +22,8 @@ export async function POST(request: Request) {
       notes,
       comments,
       advanced_payment,
+      estimated_cost,
+      commis_discount,
       rank,
       reservation_day
     } = body;
@@ -42,6 +45,7 @@ export async function POST(request: Request) {
       return forbidden();
     }
 
+    await ensureReservationEstimatedCostColumn();
     const reservation = await insertRow('reservations', {
       fee: Number(fee || 0),
       num_of_visitors: Number(num_of_visitors || 1),
@@ -54,6 +58,8 @@ export async function POST(request: Request) {
       notes: notes || null,
       comments: comments || null,
       advanced_payment: Number(advanced_payment || 0),
+      estimated_cost: Math.max(0, Number(estimated_cost || 0)) || 0,
+      commis_discount: Math.max(0, Number(commis_discount || 0)) || 0,
       rank: (rank !== undefined && rank !== null && rank !== '') ? Number(rank) : null,
       canceled: false,
       reservation_day: reservation_day ? new Date(reservation_day).toISOString() : new Date().toISOString()

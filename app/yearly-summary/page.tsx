@@ -32,6 +32,7 @@ interface Reservation {
   start_date: string;
   end_date: string;
   fee: number;
+  commis_discount?: number | string | null;
   canceled: boolean;
   f_house_aid?: number | null;
   platforms?: Platform | null;
@@ -101,7 +102,7 @@ function computeYearFinancials(
 
     const platComm = fee * platRate;
     const remaining = fee - platComm;
-    const mgrComm = remaining * mgrRate;
+    const mgrComm = Math.max(0, remaining * mgrRate - Number(res.commis_discount || 0));
     const netFee = fee - platComm - mgrComm;
 
     totalPlatComm += platComm;

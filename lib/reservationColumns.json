@@ -12,6 +12,8 @@
   { "key": "visitors", "header": "Άτομα", "width": 8 },
   { "key": "kids", "header": "Παιδιά", "width": 8 },
   { "key": "advance", "header": "Προκαταβολή", "width": 14 },
+  { "key": "estimatedCost", "header": "Εκτιμώμενο Κόστος", "width": 18 },
+  { "key": "commisDiscount", "header": "CommisDiscount", "width": 16 },
   { "key": "payed", "header": "Πληρωμένη", "width": 12 },
   { "key": "canceled", "header": "Ακυρωμένη", "width": 12 },
   { "key": "rank", "header": "Αξιολόγηση", "width": 12 },

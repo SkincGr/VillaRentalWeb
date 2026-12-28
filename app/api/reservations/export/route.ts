@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import ExcelJS from 'exceljs';
 import { query, errorMessage } from '@/lib/db';
+import { ensureReservationEstimatedCostColumn } from '@/lib/schema';
 import { allowedHouseIds, requireSession } from '@/lib/access';
 import { SessionPayload } from '@/lib/session';
 import columns from '@/lib/reservationColumns.json';
@@ -39,12 +40,13 @@ async function buildExport(session: SessionPayload, { template, fields, house, i
   const allowed = await allowedHouseIds(session);
   const houseIds = house !== null ? allowed.filter(id => id === house) : allowed;
   const full = template || fields === 'all';
+  await ensureReservationEstimatedCostColumn();
 
   const [rows, houses, platforms] = await Promise.all([
     template ? Promise.resolve([]) : query(
       `select r.reser_id, h.house_name, p.name as platform, c.name as customer, c.email, c.phone, n.nationality,
               r.start_date, r.end_date, r.fee::float8 as fee, r.num_of_visitors, r.kids,
-              r.advanced_payment, r.payed, r.canceled, r.rank, r.reservation_day, r.notes, r.comments
+              r.advanced_payment, r.estimated_cost::float8 as estimated_cost, r.commis_discount::float8 as commis_discount, r.payed, r.canceled, r.rank, r.reservation_day, r.notes, r.comments
          from public.reservations r
          left join public.houses h on h.house_aid = r.f_house_aid
          left join public.platforms p on p.platform_id = r.f_platform_id
@@ -81,7 +83,7 @@ async function buildExport(session: SessionPayload, { template, fields, house, i
     sheet.addRow({
       house: houses[0]?.house_name?.trim(), platform: platforms[0]?.name?.trim(), customer: 'Παράδειγμα Πελάτης',
       email: 'example@mail.com', phone: '+30 6900000000', start: new Date(Date.UTC(2027, 5, 5)), end: new Date(Date.UTC(2027, 5, 12)),
-      fee: 2500, visitors: 4, kids: 0, advance: 0, payed: 'ΟΧΙ', canceled: 'ΟΧΙ', rank: 9,
+      fee: 2500, visitors: 4, kids: 0, advance: 0, estimatedCost: 600, commisDiscount: 0, payed: 'ΟΧΙ', canceled: 'ΟΧΙ', rank: 9,
       reservationDay: new Date(Date.UTC(2026, 11, 1)), notes: 'Διέγραψε αυτή τη γραμμή πριν το import',
     });
   } else {
@@ -89,14 +91,14 @@ async function buildExport(session: SessionPayload, { template, fields, house, i
       sheet.addRow({
         id: r.reser_id, house: r.house_name?.trim(), platform: r.platform?.trim(), customer: r.customer?.trim(),
         email: r.email, phone: r.phone, nationality: r.nationality?.trim(), start: dayOf(r.start_date), end: dayOf(r.end_date),
-        fee: r.fee, visitors: r.num_of_visitors, kids: r.kids, advance: r.advanced_payment, payed: yesNo(r.payed),
+        fee: r.fee, visitors: r.num_of_visitors, kids: r.kids, advance: r.advanced_payment, estimatedCost: r.estimated_cost, commisDiscount: r.commis_discount, payed: yesNo(r.payed),
         canceled: yesNo(r.canceled), rank: r.rank, reservationDay: dayOf(r.reservation_day),
         notes: r.notes, comments: r.comments,
       });
     }
   }
   for (const key of ['start', 'end', 'reservationDay']) if (has(key)) sheet.getColumn(key).numFmt = DATE_FORMAT;
-  for (const key of ['fee', 'advance']) if (has(key)) sheet.getColumn(key).numFmt = '#,##0.00';
+  for (const key of ['fee', 'advance', 'estimatedCost', 'commisDiscount']) if (has(key)) sheet.getColumn(key).numFmt = '#,##0.00';
   sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
 
   if (full) {

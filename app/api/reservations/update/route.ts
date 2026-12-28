@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { updateRows, errorMessage } from '@/lib/db';
+import { ensureReservationEstimatedCostColumn } from '@/lib/schema';
 import { allowedHouseIds, forbidden, requireSession, reservationOwnership } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
@@ -24,6 +25,8 @@ export async function POST(request: Request) {
       customer_name,
       f_nationallity_aid,
       advanced_payment,
+      estimated_cost,
+      commis_discount,
       payed,
       rank,
       reservation_day
@@ -71,6 +74,9 @@ export async function POST(request: Request) {
       notes: notes || null,
       comments: comments || null,
       advanced_payment: (advanced_payment !== undefined && advanced_payment !== null) ? Number(advanced_payment) : 0,
+      // not sent (older page still open) = keep the stored value
+      estimated_cost: (estimated_cost !== undefined && estimated_cost !== null && estimated_cost !== '') ? (Math.max(0, Number(estimated_cost)) || 0) : undefined,
+      commis_discount: (commis_discount !== undefined && commis_discount !== null && commis_discount !== '') ? (Math.max(0, Number(commis_discount)) || 0) : undefined,
       payed: payed !== undefined ? Boolean(payed) : undefined,
       rank: (rank !== undefined && rank !== null && rank !== '') ? Number(rank) : null
     };
@@ -79,6 +85,7 @@ export async function POST(request: Request) {
       resUpdateData.reservation_day = new Date(reservation_day).toISOString();
     }
 
+    await ensureReservationEstimatedCostColumn();
     const updated = await updateRows('reservations', { reser_id }, resUpdateData);
 
     return NextResponse.json({ success: true, updated: updated[0] });

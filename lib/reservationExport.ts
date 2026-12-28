@@ -22,6 +22,8 @@ interface ExportableReservation {
   num_of_visitors?: number;
   kids?: number;
   advanced_payment?: number;
+  estimated_cost?: number | string | null;
+  commis_discount?: number | string | null;
   payed?: boolean;
   canceled: boolean;
   rank?: number | string | null;
@@ -68,6 +70,8 @@ export function reservationTable(reservations: ExportableReservation[], fields: 
       case 'visitors': return number(r.num_of_visitors);
       case 'kids': return number(r.kids);
       case 'advance': return number(r.advanced_payment);
+      case 'estimatedCost': return number(r.estimated_cost);
+      case 'commisDiscount': return number(r.commis_discount);
       case 'payed': return yesNo(r.payed);
       case 'canceled': return yesNo(r.canceled);
       case 'rank': return number(r.rank);

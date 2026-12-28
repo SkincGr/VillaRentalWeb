@@ -172,7 +172,7 @@ export default function AnalyticsPage() {
 
       const platComm = fee * platRate;
       const remaining = fee - platComm;
-      const mgrComm = remaining * mgrRate;
+      const mgrComm = Math.max(0, remaining * mgrRate - Number(r.commis_discount || 0));
 
       totalPlatComm += platComm;
       totalMgrComm += mgrComm;
@@ -242,7 +242,7 @@ export default function AnalyticsPage() {
       const days = diffDays(r.start_date, r.end_date);
 
       const platComm = fee * platRate;
-      const mgrComm = (fee - platComm) * mgrRate;
+      const mgrComm = Math.max(0, (fee - platComm) * mgrRate - Number(r.commis_discount || 0));
       const envFee = isPlatformTaxable(r.platforms) ? days * 15 : 0;
       const net = fee - platComm - mgrComm - envFee;
 

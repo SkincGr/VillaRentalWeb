@@ -106,11 +106,12 @@ function hasIncomingTurnover(currentRes: Reservation, allReservations: Reservati
   });
 }
 
-function calculateFinancials(feeNum: number, platCommRate: number, managerCommRate: number) {
+// commisDiscount (€) is taken off the manager's commission (never below 0)
+function calculateFinancials(feeNum: number, platCommRate: number, managerCommRate: number, commisDiscount: number | string | null = 0) {
   const fee = Number(feeNum || 0);
   const platComm = fee * Number(platCommRate || 0);
   const remaining = fee - platComm;
-  const mgrComm = remaining * Number(managerCommRate || 0);
+  const mgrComm = Math.max(0, remaining * Number(managerCommRate || 0) - Number(commisDiscount || 0));
   const netFee = fee - platComm - mgrComm;
 
   return {
@@ -172,7 +173,7 @@ function computePeriodFinancials(
 
     const platComm = fee * platRate;
     const remaining = fee - platComm;
-    const mgrComm = remaining * mgrRate;
+    const mgrComm = Math.max(0, remaining * mgrRate - Number(res.commis_discount || 0));
     const netFee = fee - platComm - mgrComm;
 
     totalPlatComm += platComm;
@@ -225,7 +226,6 @@ export default function ReservationsPage() {
   // Registered expenses (already limited by the server to the houses of this user)
   const [expenses, setExpenses] = useState<{ f_house_aid: number | null; dateis: string | null; expense: number }[]>([]);
   // Weekly running costs per house (the ones of the Income Projection page) and which expense source the report uses
-  const [weeklyCosts, setWeeklyCosts] = useState<{ house_aid: number; cleaning: number; housekeeper: number; laundry: number; electricity: number }[]>([]);
   const [useWeeklyCosts, setUseWeeklyCosts] = useState(false);
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
@@ -268,6 +268,8 @@ export default function ReservationsPage() {
     end_date: string;
     fee: number;
     advanced_payment: number;
+    estimated_cost: number;
+    commis_discount: number;
     num_of_visitors: number;
     kids: number;
     f_platform_id: number;
@@ -385,16 +387,6 @@ export default function ReservationsPage() {
     } catch (err) {
       console.error('Expenses fetch error:', err);
     }
-
-    try {
-      const costRes = await fetch(`/api/house-costs?t=${Date.now()}`, { cache: 'no-store' });
-      if (costRes.ok) {
-        const costJson = await costRes.json();
-        setWeeklyCosts(costJson.costs || []);
-      }
-    } catch (err) {
-      console.error('House costs fetch error:', err);
-    }
   }
 
   // Sync global selected house
@@ -457,6 +449,8 @@ export default function ReservationsPage() {
       end_date: todayStr,
       fee: 0,
       advanced_payment: 0,
+      estimated_cost: 0,
+      commis_discount: 0,
       num_of_visitors: 2,
       kids: 0,
       f_platform_id: defaultPlatform,
@@ -481,6 +475,8 @@ export default function ReservationsPage() {
       end_date: formatDateInput(res.end_date),
       fee: res.fee,
       advanced_payment: res.advanced_payment ?? 0,
+      estimated_cost: Number(res.estimated_cost) || 0,
+      commis_discount: Number(res.commis_discount) || 0,
       num_of_visitors: res.num_of_visitors,
       kids: res.kids,
       f_platform_id: res.f_platform_id || 1,
@@ -801,12 +797,10 @@ export default function ReservationsPage() {
   const registeredExpenses = expenses
     .filter(e => e.f_house_aid === reportHouseId && (e.dateis || '').slice(0, 4) === selectedYear)
     .reduce((sum, e) => sum + Number(e.expense || 0), 0);
-  // Alternative: the weekly running costs of the house (Income Projection) for the rented days of the year
-  const houseWeeklyCost = (() => {
-    const c = weeklyCosts.find(w => w.house_aid === reportHouseId);
-    return c ? Number(c.cleaning || 0) + Number(c.housekeeper || 0) + Number(c.laundry || 0) + Number(c.electricity || 0) : 0;
-  })();
-  const estimatedExpenses = (reportFinancials.totalDays / 7) * houseWeeklyCost;
+  // Alternative: the "Εκτιμώμενο Κόστος" typed in each (not cancelled) reservation of that house and year
+  const estimatedExpenses = reportReservations
+    .filter(r => !r.canceled)
+    .reduce((sum, r) => sum + Number(r.estimated_cost || 0), 0);
   const reportExpenses = useWeeklyCosts ? estimatedExpenses : registeredExpenses;
   const reportFinalAmount = reportFinancials.netIncomeAfterTax - reportExpenses;
 
@@ -1136,7 +1130,8 @@ export default function ReservationsPage() {
             const { fee, managerCommission, netFee } = calculateFinancials(
               res.fee,
               res.platforms?.plat_commission || 0,
-              res.platforms?.commission || 0
+              res.platforms?.commission || 0,
+              res.commis_discount
             );
 
             return (
@@ -1509,8 +1504,8 @@ export default function ReservationsPage() {
                 </div>
               </div>
 
-              {/* Fee, Advanced Payment, Visitors, Kids */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {/* Fee, Advanced Payment, Estimated Cost, Visitors, Kids */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold mb-1 text-slate-400">Αρχικό Fee (€)</label>
                   <input
@@ -1533,6 +1528,32 @@ export default function ReservationsPage() {
                     onChange={(e) => setResFormModal({ ...resFormModal, advanced_payment: Number(e.target.value) })}
                     className={`w-full p-2.5 rounded-xl border font-bold ${
                       isDark ? 'bg-slate-950 border-slate-800 text-amber-400' : 'bg-slate-50 border-slate-300 text-amber-600'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-400">Εκτιμώμενο Κόστος (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={resFormModal.estimated_cost}
+                    onChange={(e) => setResFormModal({ ...resFormModal, estimated_cost: Number(e.target.value) })}
+                    className={`w-full p-2.5 rounded-xl border font-bold ${
+                      isDark ? 'bg-slate-950 border-slate-800 text-rose-400' : 'bg-slate-50 border-slate-300 text-rose-600'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-400">CommisDiscount (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={resFormModal.commis_discount}
+                    onChange={(e) => setResFormModal({ ...resFormModal, commis_discount: Number(e.target.value) })}
+                    className={`w-full p-2.5 rounded-xl border font-bold ${
+                      isDark ? 'bg-slate-950 border-slate-800 text-indigo-400' : 'bg-slate-50 border-slate-300 text-indigo-600'
                     }`}
                   />
                 </div>
@@ -2081,18 +2102,6 @@ export default function ReservationsPage() {
                 </div>
               )}
 
-              <label
-                className="flex items-center gap-2 text-xs font-semibold text-slate-400 cursor-pointer select-none"
-                title="Επιλεγμένο: τα έξοδα υπολογίζονται από το εβδομαδιαίο κόστος του σπιτιού (Προσομοίωση) × ημέρες ενοικίασης. Αλλιώς: από τα καταχωρημένα έξοδα."
-              >
-                <input
-                  type="checkbox"
-                  checked={useWeeklyCosts}
-                  onChange={(e) => setUseWeeklyCosts(e.target.checked)}
-                  className="accent-orange-500"
-                />
-                <span>Εκτιμώμενα Έξοδα</span>
-              </label>
 
               <div className={`p-4 rounded-xl border space-y-2.5 ${isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                 <div className="flex items-center justify-between">
@@ -2252,7 +2261,7 @@ export default function ReservationsPage() {
                     Έξοδα:
                     <span className="ml-1 text-[10px] text-slate-500">
                       {useWeeklyCosts
-                        ? `(${reportFinancials.totalDays} ημ. × €${houseWeeklyCost.toLocaleString('el-GR', { maximumFractionDigits: 2 })}/εβδ.)`
+                        ? `(εκτιμώμενο κόστος ${reportFinancials.activeCount} κρατήσεων)`
                         : '(καταχωρημένα)'}
                     </span>
                   </span>
@@ -2264,6 +2273,30 @@ export default function ReservationsPage() {
                       </span>
                     )}
                   </span>
+                </div>
+
+                <div className="flex items-center justify-end gap-4 text-xs font-semibold text-slate-400">
+                  <span className="mr-auto text-[11px]">Υπολογισμός εξόδων από:</span>
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none" title="Από τα καταχωρημένα έξοδα (σελίδα Έξοδα)">
+                    <input
+                      type="radio"
+                      name="report-expense-source"
+                      checked={!useWeeklyCosts}
+                      onChange={() => setUseWeeklyCosts(false)}
+                      className="accent-orange-500"
+                    />
+                    <span>Cost</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none" title="Από το Εκτιμώμενο Κόστος των κρατήσεων">
+                    <input
+                      type="radio"
+                      name="report-expense-source"
+                      checked={useWeeklyCosts}
+                      onChange={() => setUseWeeklyCosts(true)}
+                      className="accent-orange-500"
+                    />
+                    <span>Estimated</span>
+                  </label>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-slate-800/60 pt-2.5 text-base font-black">
@@ -2338,7 +2371,8 @@ export default function ReservationsPage() {
         const { fee, platformCommission, managerCommission, netFee } = calculateFinancials(
           selectedRes.fee,
           selectedRes.platforms?.plat_commission || 0,
-          selectedRes.platforms?.commission || 0
+          selectedRes.platforms?.commission || 0,
+          selectedRes.commis_discount
         );
         const natName = selectedRes.customers?.nationality?.nationality || '';
         const isIncomingTurnover = hasIncomingTurnover(selectedRes, reservations);

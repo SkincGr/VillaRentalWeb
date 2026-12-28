@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { query, RESERVATION_WITH_RELATIONS, CUSTOMER_WITH_NATIONALITY, errorMessage } from '@/lib/db';
+import { ensureReservationEstimatedCostColumn } from '@/lib/schema';
 import { allowedHouseIds, customerInScopeSql, requireSession } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
@@ -10,6 +11,7 @@ export async function GET(request: Request) {
   const session = await requireSession(request);
   if (session instanceof NextResponse) return session;
   try {
+    await ensureReservationEstimatedCostColumn();
     const houseIds = await allowedHouseIds(session);
     const [houses, reservations, taxKlimaka, taxItems, platforms, nationalities, customers, houseOwners] = await Promise.all([
       query('select to_jsonb(h) as row from public.houses h where h.house_aid = any($1::bigint[])', [houseIds]).then(r => r.map(x => x.row)),

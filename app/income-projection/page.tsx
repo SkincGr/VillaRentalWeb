@@ -135,7 +135,7 @@ export default function IncomeProjectionPage() {
       if (resFee <= 0 || resDays <= 0) return;
 
       const platComm = resFee * Number(r.platforms?.plat_commission || 0);
-      const mgrComm = (resFee - platComm) * Number(r.platforms?.commission || 0);
+      const mgrComm = Math.max(0, (resFee - platComm) * Number(r.platforms?.commission || 0) - Number((r as { commis_discount?: number | string | null }).commis_discount || 0));
 
       fee += resFee;
       days += resDays;

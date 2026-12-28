@@ -3,6 +3,26 @@
 import { query } from './db';
 
 let expensesReady: Promise<unknown> | null = null;
+let estimatedCostReady: Promise<unknown> | null = null;
+
+/** Every reservation has an estimated cost and a commission discount (€). Additive: existing rows get 0. */
+export function ensureReservationEstimatedCostColumn() {
+  estimatedCostReady ??= (async () => {
+    const found = await query(
+      `select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'reservations' and column_name in ('estimated_cost', 'commis_discount')`
+    );
+    if (found.length < 2) {
+      await query(`alter table public.reservations
+        add column if not exists estimated_cost numeric(12,2) not null default 0,
+        add column if not exists commis_discount numeric(12,2) not null default 0`);
+    }
+  })().catch(err => {
+    estimatedCostReady = null;
+    throw err;
+  });
+  return estimatedCostReady;
+}
 
 /** Expenses belong to a house (see scripts/add-expenses-house.sql, which also assigns the old ones). */
 export function ensureExpensesHouseColumn() {
