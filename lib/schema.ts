@@ -4,6 +4,20 @@ import { query } from './db';
 
 let expensesReady: Promise<unknown> | null = null;
 let estimatedCostReady: Promise<unknown> | null = null;
+let expenseReservationReady: Promise<unknown> | null = null;
+
+/** An expense can belong to one rental (reservation); empty = a general expense. Additive. */
+export function ensureExpenseReservationColumn() {
+  expenseReservationReady ??= (async () => {
+    await ensureExpensesHouseColumn();
+    await query(`alter table public.expenses
+      add column if not exists f_reser_id bigint references public.reservations(reser_id) on update cascade on delete set null`);
+  })().catch(err => {
+    expenseReservationReady = null;
+    throw err;
+  });
+  return expenseReservationReady;
+}
 
 /** Every reservation has an estimated cost and a commission discount (€). Additive: existing rows get 0. */
 export function ensureReservationEstimatedCostColumn() {
