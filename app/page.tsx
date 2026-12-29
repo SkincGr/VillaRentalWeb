@@ -226,7 +226,7 @@ export default function ReservationsPage() {
   // Registered expenses (already limited by the server to the houses of this user)
   const [expenses, setExpenses] = useState<{ f_house_aid: number | null; dateis: string | null; expense: number }[]>([]);
   // Weekly running costs per house (the ones of the Income Projection page) and which expense source the report uses
-  const [useWeeklyCosts, setUseWeeklyCosts] = useState(false);
+  const [useWeeklyCosts, setUseWeeklyCosts] = useState(true);   // Estimated by default
   const [taxItems, setTaxItems] = useState<TaxKlimakaItem[]>([]);
   const [taxKlimaka, setTaxKlimaka] = useState<TaxKlimaka[]>([]);
   const [houseOwners, setHouseOwners] = useState<HouseOwnerRow[]>([]);
@@ -777,6 +777,14 @@ export default function ReservationsPage() {
 
   const cancellationLoss = Math.max(0, potentialFinancials.netIncomeAfterTax - actualFinancials.netIncomeAfterTax);
 
+  // Expenses of the shown list (house + year), from the same source as the financial report (Estimated by default)
+  const listExpenses = useWeeklyCosts
+    ? baseYearAndHouseReservations.filter(r => !r.canceled).reduce((sum, r) => sum + Number(r.estimated_cost || 0), 0)
+    : expenses
+        .filter(e => (e.dateis || '').slice(0, 4) === selectedYear
+          && (selectedHouseId === 'ALL' ? (assignedHouseIds.length === 0 || (e.f_house_aid != null && assignedHouseIds.includes(e.f_house_aid))) : e.f_house_aid === selectedHouseId))
+        .reduce((sum, e) => sum + Number(e.expense || 0), 0);
+
   // The financial report is always about ONE house, never about all of them together:
   // the selected house, else the first of yours, and it can be changed inside the popup
   const reportHouseId = financialHouseId ?? (selectedHouseId !== 'ALL' ? selectedHouseId : (houses[0]?.house_aid ?? null));
@@ -973,10 +981,10 @@ export default function ReservationsPage() {
             <div>
               <span>Έσοδα: </span>
               <span className="font-extrabold text-emerald-400">
-                €{Math.round(actualFinancials.netIncomeAfterTax).toLocaleString('el-GR', { maximumFractionDigits: 0 })}
+                €{Math.round(actualFinancials.netIncomeAfterTax - listExpenses).toLocaleString('el-GR', { maximumFractionDigits: 0 })}
               </span>
               <span className="ml-1 text-rose-400 font-semibold text-[11px]">
-                (φόρος €{Math.round(actualFinancials.tax).toLocaleString('el-GR', { maximumFractionDigits: 0 })})
+                (Tax: {Math.round(actualFinancials.tax).toLocaleString('el-GR', { maximumFractionDigits: 0 })} Exp: {Math.round(listExpenses).toLocaleString('el-GR', { maximumFractionDigits: 0 })})
               </span>
             </div>
 
