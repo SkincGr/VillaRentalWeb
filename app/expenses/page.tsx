@@ -441,7 +441,7 @@ export default function ExpensesPage() {
           </select>
 
           {/* House */}
-          <select
+          {houses.length > 1 && <select
             value={selectedHouseId}
             onChange={e => setSelectedHouseId(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
             className={`px-3 py-1.5 rounded-xl border text-xs font-bold focus:outline-none cursor-pointer max-w-[160px] ${
@@ -452,7 +452,7 @@ export default function ExpensesPage() {
             {houses.map(h => (
               <option key={h.house_aid} value={h.house_aid}>{h.house_name?.trim() || `Σπίτι #${h.house_aid}`}</option>
             ))}
-          </select>
+          </select>}
 
           {/* Month */}
           <select
@@ -619,7 +619,7 @@ export default function ExpensesPage() {
 
             <div className="space-y-4">
               {/* House */}
-              <div>
+              {houses.length > 1 && <div>
                 <label className={labelCls}>Σπίτι *</label>
                 <select
                   value={form.f_house_aid}
@@ -632,7 +632,7 @@ export default function ExpensesPage() {
                     <option key={h.house_aid} value={String(h.house_aid)}>{h.house_name?.trim()}</option>
                   ))}
                 </select>
-              </div>
+              </div>}
 
               {/* Rental: which rental the expense is about, or a general expense */}
               <div>

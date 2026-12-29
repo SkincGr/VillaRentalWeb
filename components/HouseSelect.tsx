@@ -12,7 +12,7 @@ export default function HouseSelect({ houses, allowAll = false }: { houses: { ho
   const showAll = allowAll && houses.length > 1;
   const isDark = theme === 'dark';
 
-  if (houses.length === 0) return null;
+  if (houses.length <= 1) return null;
 
   return (
     <label className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold ${

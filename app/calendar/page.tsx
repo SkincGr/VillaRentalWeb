@@ -474,6 +474,16 @@ export default function YearCalendarPage() {
     return count;
   }
 
+  // A month is shown only if renting is allowed in it (operating period) or it has a reservation
+  function isMonthVisible(yearNum: number, monthIdx: number): boolean {
+    if (!currentOperatingPeriod) return true;   // no period defined: show everything
+    const daysInMonth = new Date(yearNum, monthIdx + 1, 0).getDate();
+    for (let d = 1; d <= daysInMonth; d++) {
+      if (!isDateOutsideOperatingPeriod(monthIdx, d) || getBookedReservationForDate(yearNum, monthIdx, d)) return true;
+    }
+    return false;
+  }
+
   const isDark = theme === 'dark';
 
   return (
@@ -522,7 +532,7 @@ export default function YearCalendarPage() {
             </div>
 
             {/* Right: Single House Selector Dropdown */}
-            <div className="flex items-center gap-2">
+            {houses.length > 1 ? <div className="flex items-center gap-2">
               <select
                 value={selectedHouseId}
                 onChange={(e) => setSelectedHouseId(Number(e.target.value))}
@@ -534,7 +544,7 @@ export default function YearCalendarPage() {
                   </option>
                 ))}
               </select>
-            </div>
+            </div> : <div />}
           </div>
         </div>
 
@@ -617,6 +627,7 @@ export default function YearCalendarPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {monthNames.map((monthName, monthIdx) => {
+            if (!isMonthVisible(selectedYear, monthIdx)) return null;
             const bookedCount = getBookedDaysCountForMonth(selectedYear, monthIdx);
             const isCurrentMonth = selectedYear === currentYearNum && monthIdx === currentMonthIdx;
             

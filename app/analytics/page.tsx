@@ -336,8 +336,8 @@ export default function AnalyticsPage() {
               </select>
             </div>
 
-            {/* House Selector */}
-            <div className="flex items-center gap-1.5 bg-slate-800/80 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs font-semibold">
+            {/* House Selector (not needed with a single house) */}
+            {houses.length > 1 && <div className="flex items-center gap-1.5 bg-slate-800/80 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs font-semibold">
               <Building2 className="w-3.5 h-3.5 text-violet-400" />
               <select
                 value={allHouses ? 'ALL' : (financeHouseId ?? '')}
@@ -352,7 +352,7 @@ export default function AnalyticsPage() {
                   </option>
                 ))}
               </select>
-            </div>
+            </div>}
           </div>
         </div>
 

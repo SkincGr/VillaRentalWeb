@@ -251,7 +251,7 @@ export default function IncomeProjectionPage() {
             <Calculator className="w-6 h-6 text-sky-500" />
             <span>Προσομοίωση Εσόδων</span>
           </h1>
-          <label className="flex items-center gap-1.5 text-xs font-semibold">
+          {visibleHouses.length > 1 && <label className="flex items-center gap-1.5 text-xs font-semibold">
             <span className={muted}>Βίλα</span>
             <select
               value={financeHouseId ?? ''}
@@ -264,7 +264,7 @@ export default function IncomeProjectionPage() {
                 <option key={h.house_aid} value={h.house_aid}>{h.house_name}</option>
               ))}
             </select>
-          </label>
+          </label>}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">

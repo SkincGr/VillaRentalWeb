@@ -40,8 +40,9 @@ export default function Header() {
   const { user, role, isAdmin, selectedHouseId, setSelectedHouseId, assignedHouseIds, financeHouseId, theme, toggleTheme, logout } = useAuth();
   // Financial analyses are always about one house, so "all houses" is not offered there
   const onFinancePage = FINANCE_PAGES.includes(pathname);
-  const showHousePicker = !OWN_HOUSE_PICKER_PAGES.includes(pathname);
   const [houses, setHouses] = useState<House[]>([]);
+  // With a single house there is nothing to choose
+  const showHousePicker = !OWN_HOUSE_PICKER_PAGES.includes(pathname) && houses.length > 1;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {

@@ -901,8 +901,8 @@ export default function ReservationsPage() {
               </select>
             </div>
 
-            {/* House Selector */}
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
+            {/* House Selector (not needed with a single house) */}
+            {houses.length > 1 && <div className="flex items-center gap-1.5 text-xs font-semibold">
               <span className={`text-[11px] sm:text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Σπίτι</span>
               <select
                 value={selectedHouseId}
@@ -924,7 +924,7 @@ export default function ReservationsPage() {
                   </option>
                 ))}
               </select>
-            </div>
+            </div>}
           </div>
 
           {/* Right Controls: Desktop vs Mobile */}
@@ -1602,7 +1602,7 @@ export default function ReservationsPage() {
                   </select>
                 </div>
 
-                <div>
+                {houses.length > 1 && <div>
                   <label className="block font-semibold mb-1 text-slate-400">Σπίτι</label>
                   <select
                     value={resFormModal.f_house_aid}
@@ -1617,7 +1617,7 @@ export default function ReservationsPage() {
                       </option>
                     ))}
                   </select>
-                </div>
+                </div>}
 
                 <div>
                   <label className="block font-semibold mb-1 text-slate-400 flex items-center gap-1">
@@ -2085,7 +2085,7 @@ export default function ReservationsPage() {
             </div>
 
             <div className="space-y-4 text-xs">
-              {houses.length > 0 && (
+              {houses.length > 1 && (
                 <div className="flex items-center gap-2">
                   <span className="text-slate-400 font-semibold">Σπίτι:</span>
                   <select
