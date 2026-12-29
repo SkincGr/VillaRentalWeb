@@ -22,7 +22,8 @@ import {
   RefreshCw,
   Clock,
   Sparkles,
-  Star
+  Star,
+  PieChart
 } from 'lucide-react';
 
 interface HousePeriodEntry {
@@ -216,6 +217,8 @@ export default function YearCalendarPage() {
   const [activeResPopup, setActiveResPopup] = useState<Reservation | null>(null);
   // On a check-out + check-in day the popup shows both reservations: their ids (check-out first)
   const [turnoverIds, setTurnoverIds] = useState<number[]>([]);
+  // Occupancy analysis popup
+  const [showAnalysis, setShowAnalysis] = useState(false);
 
   // Toggle cancellation for active popup reservation
   const handleToggleCancel = async (res: Reservation) => {
@@ -484,6 +487,70 @@ export default function YearCalendarPage() {
     return false;
   }
 
+  // ── Occupancy analysis: per month rented / free days / coverage, and the long gaps between rentals ──
+  const GR_MONTHS = ['Ιανουάριος', 'Φεβρουάριος', 'Μάρτιος', 'Απρίλιος', 'Μάιος', 'Ιούνιος', 'Ιούλιος', 'Αύγουστος', 'Σεπτέμβριος', 'Οκτώβριος', 'Νοέμβριος', 'Δεκέμβριος'];
+  const GR_MONTHS_GEN = ['Ιανουαρίου', 'Φεβρουαρίου', 'Μαρτίου', 'Απριλίου', 'Μαΐου', 'Ιουνίου', 'Ιουλίου', 'Αυγούστου', 'Σεπτεμβρίου', 'Οκτωβρίου', 'Νοεμβρίου', 'Δεκεμβρίου'];
+  const MIN_GAP_DAYS = 5;   // gaps longer than this are listed
+
+  function computeAnalysis() {
+    const dayMs = 86400000;
+    const iso = (t: number) => new Date(t).toISOString().split('T')[0];
+    const occupied = new Set<string>();   // the nights that are rented
+    activeYearReservations.forEach(r => {
+      if (!r.start_date || !r.end_date) return;
+      const end = Date.parse(r.end_date.split('T')[0] + 'T00:00:00Z');
+      for (let t = Date.parse(r.start_date.split('T')[0] + 'T00:00:00Z'); t < end; t += dayMs) occupied.add(iso(t));
+    });
+
+    const months = GR_MONTHS.map((name, monthIdx) => {
+      const days = new Date(selectedYear, monthIdx + 1, 0).getDate();
+      let rented = 0;
+      let available = 0;
+      for (let d = 1; d <= days; d++) {
+        const isRented = occupied.has(iso(Date.UTC(selectedYear, monthIdx, d)));
+        if (isRented) { rented++; available++; }
+        else if (!isDateOutsideOperatingPeriod(monthIdx, d)) available++;
+      }
+      return { name, rented, free: available - rented, available, coverage: available > 0 ? Math.round((rented / available) * 100) : 0 };
+    }).filter(m => m.available > 0);
+
+    // Runs of consecutive free (rentable, not rented) days
+    const fmt = (t: number) => { const d = new Date(t); return { day: d.getUTCDate(), month: d.getUTCMonth() }; };
+    const gaps: { label: string; days: number }[] = [];
+    let runStart: number | null = null;
+    let runLen = 0;
+    const closeRun = (lastDay: number) => {
+      if (runStart === null) return;
+      // a run that ends where a rental starts is shown up to that check-in day
+      const endShown = occupied.has(iso(lastDay + dayMs)) ? lastDay + dayMs : lastDay;
+      const a = fmt(runStart);
+      const b = fmt(endShown);
+      const label = a.month === b.month
+        ? `${a.day} - ${b.day} ${GR_MONTHS_GEN[b.month]}`
+        : `${a.day} ${GR_MONTHS_GEN[a.month]} - ${b.day} ${GR_MONTHS_GEN[b.month]}`;
+      if (runLen > MIN_GAP_DAYS) gaps.push({ label, days: runLen });
+      runStart = null;
+      runLen = 0;
+    };
+    const first = Date.UTC(selectedYear, 0, 1);
+    const last = Date.UTC(selectedYear, 11, 31);
+    for (let t = first; t <= last; t += dayMs) {
+      const dt = new Date(t);
+      const free = !occupied.has(iso(t)) && !isDateOutsideOperatingPeriod(dt.getUTCMonth(), dt.getUTCDate());
+      if (free) {
+        if (runStart === null) runStart = t;
+        runLen++;
+      } else {
+        closeRun(t - dayMs);
+      }
+    }
+    closeRun(last);
+
+    const totalRented = months.reduce((s, m) => s + m.rented, 0);
+    const totalAvailable = months.reduce((s, m) => s + m.available, 0);
+    return { months, gaps, totalRented, totalFree: totalAvailable - totalRented, totalCoverage: totalAvailable > 0 ? Math.round((totalRented / totalAvailable) * 100) : 0 };
+  }
+
   const isDark = theme === 'dark';
 
   return (
@@ -532,7 +599,16 @@ export default function YearCalendarPage() {
             </div>
 
             {/* Right: Single House Selector Dropdown */}
-            {houses.length > 1 ? <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAnalysis(true)}
+                className="flex items-center gap-1.5 bg-black/30 hover:bg-black/40 text-white font-extrabold text-xs px-3 py-1.5 rounded-xl border border-white/20 cursor-pointer"
+              >
+                <PieChart className="w-3.5 h-3.5" />
+                <span>Ανάλυση</span>
+              </button>
+              {houses.length > 1 && <div className="flex items-center gap-2">
               <select
                 value={selectedHouseId}
                 onChange={(e) => setSelectedHouseId(Number(e.target.value))}
@@ -544,7 +620,8 @@ export default function YearCalendarPage() {
                   </option>
                 ))}
               </select>
-            </div> : <div />}
+            </div>}
+            </div>
           </div>
         </div>
 
@@ -745,6 +822,78 @@ export default function YearCalendarPage() {
       </div>{/* end Frame 2 */}
 
       {/* ── RESERVATION DETAILS MODAL (Identical to Reservations page) ── */}
+      {/* ── OCCUPANCY ANALYSIS POPUP ── */}
+      {showAnalysis && (() => {
+        const a = computeAnalysis();
+        const houseName = houses.find(h => h.house_aid === selectedHouseId)?.house_name?.trim() || '';
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm" onClick={() => setShowAnalysis(false)}>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border p-5 space-y-4 shadow-2xl ${
+                isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div>
+                  <h3 className="text-lg font-extrabold flex items-center gap-2">
+                    <PieChart className="w-5 h-5 text-indigo-400" />
+                    <span>Ανάλυση Πληρότητας {selectedYear}</span>
+                  </h3>
+                  <p className="text-xs text-slate-400">{houseName}{houseName ? ' · ' : ''}Περίοδος: {currentOperatingPeriodLabel}</p>
+                </div>
+                <button type="button" onClick={() => setShowAnalysis(false)} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-800">
+                    <th className="text-left py-1.5 font-bold">Μήνας</th>
+                    <th className="text-right py-1.5 font-bold">Ενοικίασης</th>
+                    <th className="text-right py-1.5 font-bold">Ελεύθερες</th>
+                    <th className="text-right py-1.5 font-bold">Κάλυψη</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {a.months.map(m => (
+                    <tr key={m.name} className={`border-b ${isDark ? 'border-slate-800/60' : 'border-slate-100'}`}>
+                      <td className="py-1.5 font-semibold">{m.name}</td>
+                      <td className="py-1.5 text-right font-bold text-amber-400">{m.rented}</td>
+                      <td className="py-1.5 text-right font-bold text-emerald-400">{m.free}</td>
+                      <td className="py-1.5 text-right font-extrabold text-sky-400">{m.coverage}%</td>
+                    </tr>
+                  ))}
+                  <tr className="font-extrabold">
+                    <td className="py-2">Σύνολο</td>
+                    <td className="py-2 text-right text-amber-400">{a.totalRented}</td>
+                    <td className="py-2 text-right text-emerald-400">{a.totalFree}</td>
+                    <td className="py-2 text-right text-sky-400">{a.totalCoverage}%</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div>
+                <h4 className="text-sm font-extrabold mb-2">Κενές μέρες πάνω από {MIN_GAP_DAYS}</h4>
+                {a.gaps.length === 0 ? (
+                  <p className="text-xs text-slate-400">Δεν υπάρχουν κενά μεγαλύτερα από {MIN_GAP_DAYS} μέρες.</p>
+                ) : (
+                  <ul className="space-y-1">
+                    {a.gaps.map((g, i) => (
+                      <li key={i} className={`flex items-center justify-between px-3 py-1.5 rounded-lg text-sm ${isDark ? 'bg-slate-950/70' : 'bg-slate-50'}`}>
+                        <span className="font-semibold">{g.label}</span>
+                        <span className="font-extrabold text-rose-400">{g.days} μέρες</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {activeResPopup && (() => {
         const { fee, platformCommission, managerCommission, netFee } = calculateFinancials(
           activeResPopup.fee,
